@@ -3,7 +3,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  fetchAlerts,
   fetchFaceLogs,
   fetchCameraEpisodes,
   fetchCameras,
@@ -33,6 +32,7 @@ import {
   StatusBadge,
 } from '@/components/dashboard/shared'
 import { AlertTriageList } from '../alert-triage-list'
+import { useAlertFeed } from '@/lib/use-alert-feed'
 import { CAMERA_STATUS_POLL_MS, useRealtimeInterval } from '@/lib/realtime/use-realtime-interval'
 import { formatTime, formatDateTime, statusLabel, toIstIsoString } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -82,22 +82,13 @@ const PAGE_SIZE = 8
 // --- Alert sidebar ---------------------------------------------------------
 
 function AlertSidebar() {
-  const { mode, selectedBatchId } = useDashboardMode()
-  const alertsPollMs = useRealtimeInterval(3000, mode === 'live')
-  const {
-    data: alerts,
-    isLoading,
-    isError,
-    isFetching,
-    refetch,
-    dataUpdatedAt,
-  } = useQuery({
-    queryKey: ['alerts', mode, selectedBatchId],
-    queryFn: () => fetchAlerts(50, mode, selectedBatchId ?? undefined),
-    refetchInterval: alertsPollMs,
-  })
-  const list = useMemo(() => alerts ?? [], [alerts])
-  const activeCount = list.filter((a) => !a.acknowledged).length
+  // Open critical/high first (paged, server-selected), then the newest of everything else.
+  const feed = useAlertFeed()
+  const { alerts: list, isLoading, isError, isFetching, refetch, dataUpdatedAt, pollMs: alertsPollMs } = feed
+  const alerts = feed.hasData ? list : undefined
+  // Priority = open critical + high, as counted by the server.
+  const activeCount =
+    feed.attention.total ?? list.filter((a) => !a.acknowledged && a.severity !== 'medium').length
   const stale = useIsStale(dataUpdatedAt, alertsPollMs, isError)
 
   return (
@@ -135,7 +126,14 @@ function AlertSidebar() {
               No alerts in this view.
             </p>
           ) : (
-            <AlertTriageList alerts={list} />
+            <AlertTriageList
+              alerts={list}
+              totals={feed.totals}
+              attention={feed.attention}
+              hasMore={feed.hasMore}
+              loadingMore={feed.loadingMore}
+              onLoadMore={feed.loadMore}
+            />
           )}
         </div>
       </CardContent>

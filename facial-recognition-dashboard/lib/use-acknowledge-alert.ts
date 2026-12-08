@@ -7,13 +7,26 @@ import type { Alert } from '@/lib/types'
 
 // Cached ['alerts', ...] entries are either a plain list or, for the filtered
 // "attention" query, a page { alerts, total }.
-type AlertsCache = Alert[] | { alerts: Alert[]; total: number | null } | undefined
+// ...or a list of such pages (the paged "attention feed" infinite query).
+type AlertsPageLike = { alerts: Alert[]; total: number | null }
+type AlertsCache = Alert[] | AlertsPageLike | { pages: AlertsPageLike[]; pageParams: unknown[] } | undefined
 type Snapshots = [readonly unknown[], AlertsCache][]
 
 function mapAlerts(old: AlertsCache, fn: (a: Alert) => Alert): AlertsCache {
   if (Array.isArray(old)) return old.map(fn)
-  if (old && Array.isArray(old.alerts)) return { ...old, alerts: old.alerts.map(fn) }
+  if (old && 'pages' in old && Array.isArray(old.pages)) {
+    return { ...old, pages: old.pages.map((p) => ({ ...p, alerts: p.alerts.map(fn) })) }
+  }
+  if (old && 'alerts' in old && Array.isArray(old.alerts)) return { ...old, alerts: old.alerts.map(fn) }
   return old
+}
+
+/** Every alert held in a cache entry, whatever its shape. */
+function alertsIn(cache: AlertsCache): Alert[] {
+  if (Array.isArray(cache)) return cache
+  if (cache && 'pages' in cache && Array.isArray(cache.pages)) return cache.pages.flatMap((p) => p.alerts)
+  if (cache && 'alerts' in cache && Array.isArray(cache.alerts)) return cache.alerts
+  return []
 }
 
 function markAcknowledged(ids: Set<string>) {
@@ -71,9 +84,7 @@ export function useAcknowledgeAlerts() {
       // Put back only what the server did not accept.
       const failedSet = new Set(failed)
       context?.snapshots.forEach(([key, before]) => {
-        const original = new Map(
-          (Array.isArray(before) ? before : (before?.alerts ?? [])).map((a) => [a.id, a] as const),
-        )
+        const original = new Map(alertsIn(before).map((a) => [a.id, a] as const))
         queryClient.setQueryData<AlertsCache>(key, (current) =>
           mapAlerts(current, (a) => (failedSet.has(a.id) ? (original.get(a.id) ?? { ...a, acknowledged: false }) : a)),
         )

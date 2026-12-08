@@ -106,8 +106,10 @@ export const fetchAlertsPage = async (
   source?: string,
   batchId?: string,
   filters: AlertFilters = {},
+  offset: number = 0,
 ): Promise<AlertsPage> => {
   let qs = `?limit=${encodeURIComponent(String(limit))}`
+  if (offset > 0) qs += `&offset=${encodeURIComponent(String(offset))}`
   if (source) qs += `&source=${encodeURIComponent(source)}`
   if (batchId) qs += `&batch_id=${encodeURIComponent(batchId)}`
   if (filters.severity?.length) qs += `&severity=${encodeURIComponent(filters.severity.join(','))}`

@@ -3,7 +3,6 @@
 import { Fragment, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
-  fetchAlerts,
   fetchFaceLogs,
   fetchCameraEpisodes,
   fetchCameras,
@@ -30,6 +29,7 @@ import {
 } from '@/components/dashboard/shared'
 import { AlertTriageList } from '../alert-triage-list'
 import { useAttentionAlerts } from '@/lib/use-attention-alerts'
+import { useAlertFeed } from '@/lib/use-alert-feed'
 import { useRealtimeInterval } from '@/lib/realtime/use-realtime-interval'
 import { formatTime, formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -66,23 +66,18 @@ export function LiveAlertsAndDetectionsTab() {
   const { mode, selectedBatchId } = useDashboardMode()
   const { canEdit } = useCurrentUser()
   // Sockets push these; polling only reconciles (slow) or covers for a degraded connection (fast).
-  const alertsPollMs = useRealtimeInterval(3000, mode === 'live')
   const feedPollMs = useRealtimeInterval(5000, mode === 'live')
 
-  // Queries
-  const {
-    data: alertsData,
-    isLoading: alertsLoading,
-    isError: alertsError,
-    isFetching: alertsFetching,
-    refetch: refetchAlerts,
-    dataUpdatedAt: alertsUpdatedAt,
-  } = useQuery({
-    queryKey: ['alerts', mode, selectedBatchId],
-    queryFn: () => fetchAlerts(50, mode, selectedBatchId ?? undefined),
-    refetchInterval: alertsPollMs,
-  })
-  const alerts = useMemo(() => alertsData ?? [], [alertsData])
+  // Alerts: open critical/high first (paged, server-selected), then the newest of the rest.
+  const alertFeed = useAlertFeed()
+  const alertsPollMs = alertFeed.pollMs
+  const alertsLoading = alertFeed.isLoading
+  const alertsError = alertFeed.isError
+  const alertsFetching = alertFeed.isFetching
+  const refetchAlerts = alertFeed.refetch
+  const alertsUpdatedAt = alertFeed.dataUpdatedAt
+  const alerts = alertFeed.alerts
+  const alertsData = alertFeed.hasData ? alerts : undefined
 
   const { data: cameras = [] } = useQuery({
     queryKey: ['cameras'],
@@ -152,6 +147,13 @@ export function LiveAlertsAndDetectionsTab() {
   // Open critical/high straight from the server's filtered query (not "within the newest 50").
   const attention = useAttentionAlerts()
   const criticalCount = attention.critical
+  // KPI: the server's exact open totals when available; else what the attention query loaded
+  // (marked "+" when more exist than were fetched). Never 0 when the answer is unknown.
+  const exactTotals = alertFeed.totals && alertFeed.totals.critical !== null && alertFeed.totals.high !== null
+  const kpiCritical = exactTotals ? (alertFeed.totals!.critical as number) : attention.critical
+  const kpiHigh = exactTotals ? (alertFeed.totals!.high as number) : attention.high
+  const kpiApprox = !exactTotals && attention.truncated
+  const kpiUnavailable = !exactTotals && attention.query.isError && !attention.query.data
 
   // Base episodes respecting transient noise filter
   const baseEpisodes = useMemo(() => {
@@ -285,18 +287,11 @@ export function LiveAlertsAndDetectionsTab() {
             <div>
               <p className="text-[11px] font-mono text-muted-foreground uppercase">Open Critical + High</p>
               <p className="text-xl font-bold font-mono text-foreground mt-0.5">
-                {attention.query.isError && !attention.query.data ? (
-                  '—'
-                ) : (
-                  <>
-                    {attention.critical + attention.high}
-                    {attention.truncated ? '+' : ''}
-                  </>
-                )}
+                {kpiUnavailable ? '—' : `${kpiCritical + kpiHigh}${kpiApprox ? '+' : ''}`}
                 <span className="text-xs font-normal text-muted-foreground ml-1.5 font-sans">
-                  {attention.query.isError && !attention.query.data
+                  {kpiUnavailable
                     ? '(unavailable)'
-                    : `(${attention.critical} critical · ${attention.high} high)`}
+                    : `(${kpiCritical.toLocaleString('en-IN')}${kpiApprox ? '+' : ''} critical · ${kpiHigh.toLocaleString('en-IN')}${kpiApprox ? '+' : ''} high)`}
                 </span>
               </p>
             </div>
@@ -379,7 +374,11 @@ export function LiveAlertsAndDetectionsTab() {
                 <div className="flex items-center gap-1.5">
                   <DataFreshness updatedAt={alertsUpdatedAt} intervalMs={alertsPollMs} failed={alertsError} />
                   <Badge variant="outline" className="font-mono text-[10px]">
-                    {mergedAlerts.length} total
+                    {alertFeed.totals
+                      ? `${(
+                          (alertFeed.totals.critical ?? 0) + (alertFeed.totals.high ?? 0) + (alertFeed.totals.medium ?? 0)
+                        ).toLocaleString('en-IN')} open`
+                      : `${mergedAlerts.filter((a) => !a.acknowledged).length} open`}
                   </Badge>
                 </div>
               </div>
@@ -414,7 +413,15 @@ export function LiveAlertsAndDetectionsTab() {
                     <p className="text-[11px]">The alert feed responded with no active alerts.</p>
                   </div>
                 ) : (
-                  <AlertTriageList alerts={mergedAlerts} density="roomy" />
+                  <AlertTriageList
+                    alerts={mergedAlerts}
+                    density="roomy"
+                    totals={alertFeed.totals}
+                    attention={alertFeed.attention}
+                    hasMore={alertFeed.hasMore}
+                    loadingMore={alertFeed.loadingMore}
+                    onLoadMore={alertFeed.loadMore}
+                  />
                 )}
               </div>
             </CardContent>

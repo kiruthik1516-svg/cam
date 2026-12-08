@@ -11,6 +11,7 @@ import { formatTime } from '@/lib/format'
 import { ageLabel, countUnacked, groupAlerts, type AlertGroup, type Severity } from '@/lib/alert-triage'
 import { useAcknowledgeAlerts } from '@/lib/use-acknowledge-alert'
 import { useNow } from '@/lib/realtime/use-now'
+import type { SeverityTotals } from '@/lib/use-alert-feed'
 import { cn } from '@/lib/utils'
 import type { Alert } from '@/lib/types'
 
@@ -158,7 +159,25 @@ function AlertGroupCard({
  * row with a count, acknowledged alerts folded away. Acknowledging a repeat group, or all
  * routine (medium) alerts, asks for confirmation and names the number affected.
  */
-export function AlertTriageList({ alerts, density = 'compact' }: { alerts: Alert[]; density?: 'compact' | 'roomy' }) {
+export function AlertTriageList({
+  alerts,
+  density = 'compact',
+  totals,
+  attention,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
+}: {
+  alerts: Alert[]
+  density?: 'compact' | 'roomy'
+  /** True open totals per severity from the server (preferred over counting what is loaded). */
+  totals?: SeverityTotals | null
+  /** Open critical/high: total on the server vs loaded here, for the "Showing X of Y" footer. */
+  attention?: { total: number | null; loaded: number }
+  hasMore?: boolean
+  loadingMore?: boolean
+  onLoadMore?: () => void
+}) {
   const { canEdit } = useCurrentUser()
   const now = useNow()
   const ack = useAcknowledgeAlerts()
@@ -187,31 +206,45 @@ export function AlertTriageList({ alerts, density = 'compact' }: { alerts: Alert
     ack.mutate(group.unackedIds)
   }
 
+  // True open totals from the server when we have them; otherwise what is loaded.
+  const nCritical = totals?.critical ?? counts.critical
+  const nHigh = totals?.high ?? counts.high
+  const nMedium = totals?.medium ?? counts.medium
+  // "Exact" only when the server reported all three; a missing header (older backend)
+  // must fall back to counting what is loaded, with the original wording.
+  const exact = !!totals && totals.critical !== null && totals.high !== null && totals.medium !== null
+  const fmt = (n: number) => n.toLocaleString('en-IN')
+
   const handleAckMedium = async () => {
+    const others = exact ? Math.max(0, nMedium - mediumIds.length) : 0
     const ok = await confirmAction({
-      title: `Acknowledge all ${mediumIds.length} medium alerts?`,
-      description: 'Critical and high alerts are not affected and stay open.',
+      title: exact
+        ? `Acknowledge the ${mediumIds.length} medium alerts shown?`
+        : `Acknowledge all ${mediumIds.length} medium alerts?`,
+      description: `Critical and high alerts are not affected and stay open.${
+        others > 0 ? ` ${fmt(others)} other open medium alerts that are not listed here also stay open.` : ''
+      }`,
       confirmLabel: `Acknowledge ${mediumIds.length}`,
     })
     if (ok) ack.mutate(mediumIds)
   }
 
   const roomy = density === 'roomy'
-  const openTotal = counts.critical + counts.high + counts.medium
+  const openTotal = nCritical + nHigh + nMedium
 
   return (
     <div className="flex flex-col gap-2.5">
-      {alerts.length > 0 && (
+      {(alerts.length > 0 || exact) && (
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]" role="group" aria-label="Open alerts by severity">
-          <span className="font-semibold text-foreground">{openTotal} open</span>
+          <span className="font-semibold text-foreground">{fmt(openTotal)} open</span>
           <span className="text-muted-foreground">·</span>
-          <span className={cn('font-mono', counts.critical > 0 ? 'font-bold text-destructive' : 'text-muted-foreground')}>
-            {counts.critical} critical
+          <span className={cn('font-mono', nCritical > 0 ? 'font-bold text-destructive' : 'text-muted-foreground')}>
+            {fmt(nCritical)} critical
           </span>
-          <span className={cn('font-mono', counts.high > 0 ? 'font-semibold text-amber-300' : 'text-muted-foreground')}>
-            {counts.high} high
+          <span className={cn('font-mono', nHigh > 0 ? 'font-semibold text-amber-300' : 'text-muted-foreground')}>
+            {fmt(nHigh)} high
           </span>
-          <span className="font-mono text-muted-foreground">{counts.medium} medium</span>
+          <span className="font-mono text-muted-foreground">{fmt(nMedium)} medium</span>
           {canEdit && mediumIds.length > 1 && (
             <Button
               size="xs"
@@ -220,7 +253,7 @@ export function AlertTriageList({ alerts, density = 'compact' }: { alerts: Alert
               disabled={ack.isPending}
               onClick={handleAckMedium}
             >
-              Acknowledge all medium ({mediumIds.length})
+              {exact ? `Acknowledge listed medium (${mediumIds.length})` : `Acknowledge all medium (${mediumIds.length})`}
             </Button>
           )}
         </div>
@@ -235,6 +268,19 @@ export function AlertTriageList({ alerts, density = 'compact' }: { alerts: Alert
       {open.map((g) => (
         <AlertGroupCard key={g.key} group={g} now={now} roomy={roomy} canEdit={canEdit} busy={ack.isPending} onAck={handleAck} />
       ))}
+
+      {hasMore && (
+        <div className="flex flex-col items-center gap-1 rounded-lg border border-dashed border-border py-2.5">
+          <p className="text-[11px] text-muted-foreground" role="status">
+            {attention && attention.total !== null
+              ? `Showing ${fmt(attention.loaded)} of ${fmt(attention.total)} open critical / high`
+              : 'More open critical / high alerts are available'}
+          </p>
+          <Button size="xs" variant="outline" className="h-6 text-[11px]" disabled={loadingMore} onClick={onLoadMore}>
+            {loadingMore ? 'Loading…' : 'Load more'}
+          </Button>
+        </div>
+      )}
 
       {acked.length > 0 && (
         <div className="mt-1">
