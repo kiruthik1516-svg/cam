@@ -7,6 +7,7 @@ import { sentinelJson } from '@/lib/api/sentinel'
 import { fetchCameras } from '@/lib/api/cameras'
 import { queryKeys } from '@/lib/query-keys'
 import { FeedErrorNotice } from '../shared'
+import { DataFreshness } from '../data-freshness'
 import { useCurrentUser } from '@/lib/auth-context'
 import type { Camera } from '@/lib/types'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
@@ -85,6 +86,7 @@ export function AssetFlowTab() {
     isError,
     isFetching,
     refetch,
+    dataUpdatedAt: baysUpdatedAt,
   } = useQuery<BayOccupancy[]>({
     queryKey: queryKeys.sentinel.assetBays(selectedCameraId),
     queryFn: () =>
@@ -132,6 +134,7 @@ export function AssetFlowTab() {
               <Radio className="size-3 animate-pulse" />
               Live ROI Sync
             </Badge>
+            <DataFreshness updatedAt={baysUpdatedAt} intervalMs={3000} failed={isError} />
           </div>
           <p className="text-sm text-muted-foreground mt-1">
             Tracks objects inside Visual ROI Studio zones across live camera feeds with human occlusion freeze and dwell alarms.

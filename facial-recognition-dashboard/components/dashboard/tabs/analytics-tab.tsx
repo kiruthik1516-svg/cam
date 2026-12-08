@@ -25,8 +25,10 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { DataFreshness, staleClass, useIsStale } from '../data-freshness'
 import {
   FaceTile,
+  FeedErrorNotice,
   RoleBadge,
   SectionHeading,
 } from '@/components/dashboard/shared'
@@ -97,7 +99,7 @@ function FootfallChart({ selectedDates }: { selectedDates: Date[] }) {
   const { mode, selectedBatchId } = useDashboardMode()
   const { ref: chartContainerRef, width: containerWidth } = useContainerWidth()
   const footfallPollMs = useRealtimeInterval(5000)
-  const { data = [] } = useQuery({
+  const { data = [], isError, dataUpdatedAt } = useQuery({
     queryKey: ['footfall', selectedDates, mode, selectedBatchId],
     queryFn: () => {
       // Calculate date range from selectedDates
@@ -122,6 +124,8 @@ function FootfallChart({ selectedDates }: { selectedDates: Date[] }) {
     // 'footfall' is invalidated by the kpis socket; poll only to reconcile / cover a degraded link.
     refetchInterval: footfallPollMs,
   })
+
+  const footfallStale = useIsStale(dataUpdatedAt, footfallPollMs, isError)
 
   // Generate all 24 hours (00 to 23) to ensure consistent X-axis labels
   // Handle both "HH" and "HH:MM" formats in the data
@@ -169,6 +173,7 @@ function FootfallChart({ selectedDates }: { selectedDates: Date[] }) {
           description={mode === 'archive' ? 'Hourly detection volume · Camera clock timestamps (IST)' : 'Hourly detection volume · recognized vs unknown'}
         />
         <div className="flex items-center gap-2">
+          <DataFreshness updatedAt={dataUpdatedAt} intervalMs={footfallPollMs} failed={isError} />
           {peakHour && peakHour.detections > 0 && (
             <Badge variant="outline" className="text-[11px] font-mono border-emerald-500/40 bg-emerald-500/10 text-emerald-400 gap-1 py-0.5">
               <span>Peak: {peakHour.hour}:00 IST ({peakHour.detections} frames)</span>
@@ -180,7 +185,18 @@ function FootfallChart({ selectedDates }: { selectedDates: Date[] }) {
         </div>
       </CardHeader>
       <CardContent className="p-4">
-        <div ref={chartContainerRef} className="h-72 w-full min-h-[288px]">
+        {isError && (
+          <FeedErrorNotice
+            className="mb-3"
+            title={dataUpdatedAt ? 'Footfall not updating' : 'Footfall unavailable'}
+            description={
+              dataUpdatedAt
+                ? 'Showing the last known data. Recent activity may be missing.'
+                : 'Footfall could not be loaded. A flat chart here does not mean no activity.'
+            }
+          />
+        )}
+        <div ref={chartContainerRef} className={cn('h-72 w-full min-h-[288px]', staleClass(footfallStale))}>
           {containerWidth > 0 ? (
             <ResponsiveContainer width={containerWidth} height={280} key={`footfall-${containerWidth}`}>
               <BarChart data={allHours} barCategoryGap={4}>
@@ -670,7 +686,7 @@ function DemographicPie({
 function AttendanceTable({ selectedDates, onOpenDossier }: { selectedDates: Date[]; onOpenDossier?: (id: string) => void }) {
   const { mode, selectedBatchId } = useDashboardMode()
   const attendancePollMs = useRealtimeInterval(5000)
-  const { data: filteredData = [] } = useQuery({
+  const { data: filteredData = [], isError, dataUpdatedAt } = useQuery({
     queryKey: ['attendance', selectedDates, mode, selectedBatchId],
     queryFn: () => {
       let date_from: Date | undefined
@@ -690,6 +706,7 @@ function AttendanceTable({ selectedDates, onOpenDossier }: { selectedDates: Date
     // 'attendance' is invalidated by the kpis socket; poll only to reconcile / cover a degraded link.
     refetchInterval: attendancePollMs,
   })
+  const attendanceStale = useIsStale(dataUpdatedAt, attendancePollMs, isError)
   return (
     <Card className="gap-0 py-0">
       <CardHeader className="border-b border-border py-3">
@@ -698,9 +715,21 @@ function AttendanceTable({ selectedDates, onOpenDossier }: { selectedDates: Date
           title={mode === 'archive' ? 'Footage Personnel Sighting & Attendance' : 'Attendance Aggregator'}
           count={filteredData.length}
           description={mode === 'archive' ? 'Auto-derived entry (first seen) and exit (last seen) across video footage' : 'Auto-derived first-seen (check-in) and last-seen (check-out)'}
+          action={<DataFreshness updatedAt={dataUpdatedAt} intervalMs={attendancePollMs} failed={isError} />}
         />
       </CardHeader>
-      <CardContent className="p-0">
+      {isError && (
+        <FeedErrorNotice
+          className="m-3"
+          title={dataUpdatedAt ? 'Attendance not updating' : 'Attendance unavailable'}
+          description={
+            dataUpdatedAt
+              ? 'Showing the last known records. Recent check-ins may be missing.'
+              : 'Attendance could not be loaded. An empty table here does not mean nobody was present.'
+          }
+        />
+      )}
+      <CardContent className={cn('p-0', staleClass(attendanceStale))}>
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">

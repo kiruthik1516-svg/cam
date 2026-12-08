@@ -13,6 +13,7 @@ import { sentinelJson } from '@/lib/api/sentinel'
 import { queryKeys } from '@/lib/query-keys'
 import { useCurrentUser } from '@/lib/auth-context'
 import { FeedErrorNotice } from '../shared'
+import { DataFreshness } from '../data-freshness'
 import {
   Users,
   UserCheck,
@@ -76,6 +77,7 @@ export function AttendanceTab() {
     isError,
     isFetching,
     refetch: refetchToday,
+    dataUpdatedAt: todayUpdatedAt,
   } = useQuery<AttendanceSummary>({
     queryKey: queryKeys.sentinel.attendanceToday(),
     queryFn: () => sentinelJson<AttendanceSummary>('/api/sentinel/attendance/today'),
@@ -196,6 +198,7 @@ export function AttendanceTab() {
             <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20">
               Live Tripwire Sync
             </Badge>
+            <DataFreshness updatedAt={todayUpdatedAt} intervalMs={5000} failed={isError} />
           </div>
           <p className="text-sm text-muted-foreground mt-1">
             Signed hysteresis tripwire entry/exit tracking with exit track identity inheritance and loitering suppression.

@@ -36,6 +36,7 @@ import { useAcknowledgeAlert } from '@/lib/use-acknowledge-alert'
 import { CAMERA_STATUS_POLL_MS, useRealtimeInterval } from '@/lib/realtime/use-realtime-interval'
 import { formatTime, formatDateTime, statusLabel, toIstIsoString } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { DataFreshness, staleClass, useIsStale } from '../data-freshness'
 import type { Alert, DetectionStatus, CameraEpisode } from '@/lib/types'
 import { useDashboardMode } from '@/lib/mode-context'
 import { useCurrentUser } from '@/lib/auth-context'
@@ -163,6 +164,7 @@ function AlertSidebar() {
     isError,
     isFetching,
     refetch,
+    dataUpdatedAt,
   } = useQuery({
     queryKey: ['alerts', mode, selectedBatchId],
     queryFn: () => fetchAlerts(50, mode, selectedBatchId ?? undefined),
@@ -172,6 +174,7 @@ function AlertSidebar() {
 
   const list = alerts ?? []
   const activeCount = list.filter((a) => !a.acknowledged).length
+  const stale = useIsStale(dataUpdatedAt, alertsPollMs, isError)
 
   return (
     <Card className="h-full gap-0 py-0">
@@ -181,6 +184,7 @@ function AlertSidebar() {
           title="Priority Alerts"
           count={isError && !alerts ? undefined : activeCount}
           description="Watchlist & blacklist hits requiring review"
+          action={<DataFreshness updatedAt={dataUpdatedAt} intervalMs={alertsPollMs} failed={isError} />}
         />
       </CardHeader>
       <CardContent className="flex max-h-[720px] flex-col gap-2.5 overflow-y-auto p-3">
@@ -202,23 +206,26 @@ function AlertSidebar() {
             retrying={isFetching}
           />
         )}
-        {isLoading ? (
-          <p role="status" className="py-8 text-center font-mono text-xs text-muted-foreground">
-            Loading alerts…
-          </p>
-        ) : !isError && list.length === 0 ? (
-          <p role="status" className="py-8 text-center text-xs text-muted-foreground">
-            No alerts in this view.
-          </p>
-        ) : (
-          list.map((alert) => (
-            <AlertCard
-              key={alert.id}
-              alert={alert}
-              onAck={(id) => ackMutation.mutate(id)}
-            />
-          ))
-        )}
+        {/* Only the data is muted when stale; warnings above stay at full strength. */}
+        <div className={cn('flex flex-col gap-2.5', staleClass(stale))}>
+          {isLoading ? (
+            <p role="status" className="py-8 text-center font-mono text-xs text-muted-foreground">
+              Loading alerts…
+            </p>
+          ) : !isError && list.length === 0 ? (
+            <p role="status" className="py-8 text-center text-xs text-muted-foreground">
+              No alerts in this view.
+            </p>
+          ) : (
+            list.map((alert) => (
+              <AlertCard
+                key={alert.id}
+                alert={alert}
+                onAck={(id) => ackMutation.mutate(id)}
+              />
+            ))
+          )}
+        </div>
       </CardContent>
     </Card>
   )

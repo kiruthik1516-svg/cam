@@ -34,6 +34,7 @@ import { sentinelJson } from '@/lib/api/sentinel'
 import { queryKeys } from '@/lib/query-keys'
 import { useCurrentUser } from '@/lib/auth-context'
 import { FeedErrorNotice } from '../shared'
+import { DataFreshness } from '../data-freshness'
 import type { Camera } from '@/lib/types'
 
 interface MonitoredZone {
@@ -120,6 +121,7 @@ export function HazardShieldTab() {
     isError,
     isFetching,
     refetch,
+    dataUpdatedAt: summaryUpdatedAt,
   } = useQuery<HazardSummary>({
     queryKey: queryKeys.sentinel.hazardSummary(selectedCameraId),
     queryFn: () =>
@@ -177,6 +179,7 @@ export function HazardShieldTab() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <DataFreshness updatedAt={summaryUpdatedAt} intervalMs={5000} failed={isError} />
           <select
             value={selectedCameraId}
             onChange={(e) => setSelectedCameraId(e.target.value)}

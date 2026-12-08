@@ -33,6 +33,7 @@ import { useAcknowledgeAlert } from '@/lib/use-acknowledge-alert'
 import { useRealtimeInterval } from '@/lib/realtime/use-realtime-interval'
 import { formatTime, formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { DataFreshness, staleClass, useIsStale } from '../data-freshness'
 import type { Alert, DetectionStatus } from '@/lib/types'
 import { useDashboardMode } from '@/lib/mode-context'
 import { useCurrentUser } from '@/lib/auth-context'
@@ -166,6 +167,7 @@ export function LiveAlertsAndDetectionsTab() {
     isError: alertsError,
     isFetching: alertsFetching,
     refetch: refetchAlerts,
+    dataUpdatedAt: alertsUpdatedAt,
   } = useQuery({
     queryKey: ['alerts', mode, selectedBatchId],
     queryFn: () => fetchAlerts(50, mode, selectedBatchId ?? undefined),
@@ -207,18 +209,33 @@ export function LiveAlertsAndDetectionsTab() {
   }
 
   // Fetch Aggregated Camera Presence Episodes
-  const { data: episodes = [], isLoading: episodesLoading } = useQuery({
+  const {
+    data: episodes = [],
+    isLoading: episodesLoading,
+    isError: episodesError,
+    dataUpdatedAt: episodesUpdatedAt,
+  } = useQuery({
     queryKey: ['camera-episodes', mode, selectedBatchId, gapThreshold],
     queryFn: () => fetchCameraEpisodes(50, mode, selectedBatchId ?? undefined, undefined, undefined, gapThreshold, 0, 0, false),
     refetchInterval: feedPollMs,
   })
 
   // Fetch Granular Raw Detection Logs
-  const { data: rawLogs = [], isLoading: logsLoading } = useQuery({
+  const {
+    data: rawLogs = [],
+    isLoading: logsLoading,
+    isError: logsError,
+    dataUpdatedAt: logsUpdatedAt,
+  } = useQuery({
     queryKey: ['face-logs', mode, selectedBatchId],
     queryFn: () => fetchFaceLogs(50, 0, mode, selectedBatchId ?? undefined),
     refetchInterval: feedPollMs,
   })
+
+  const alertsStale = useIsStale(alertsUpdatedAt, alertsPollMs, alertsError)
+  const ledgerUpdatedAt = viewMode === 'episodes' ? episodesUpdatedAt : logsUpdatedAt
+  const ledgerFailed = viewMode === 'episodes' ? episodesError : logsError
+  const ledgerStale = useIsStale(ledgerUpdatedAt, feedPollMs, ledgerFailed)
 
   const ackMutation = useAcknowledgeAlert()
   const handleAck = (id: string) => ackMutation.mutate(id)
@@ -435,9 +452,12 @@ export function LiveAlertsAndDetectionsTab() {
                   <div className="size-2 rounded-full bg-destructive animate-pulse" />
                   <CardTitle className="text-sm font-bold tracking-tight">Active Sentry Alerts</CardTitle>
                 </div>
-                <Badge variant="outline" className="font-mono text-[10px]">
-                  {mergedAlerts.length} total
-                </Badge>
+                <div className="flex items-center gap-1.5">
+                  <DataFreshness updatedAt={alertsUpdatedAt} intervalMs={alertsPollMs} failed={alertsError} />
+                  <Badge variant="outline" className="font-mono text-[10px]">
+                    {mergedAlerts.length} total
+                  </Badge>
+                </div>
               </div>
               <CardDescription className="text-xs text-muted-foreground">
                 High-priority security triggers and watchlist sightings
@@ -463,21 +483,24 @@ export function LiveAlertsAndDetectionsTab() {
                   retrying={alertsFetching}
                 />
               )}
-              {alertsLoading ? (
-                <div role="status" className="flex py-12 items-center justify-center text-xs font-mono text-muted-foreground">
-                  Loading live alerts...
-                </div>
-              ) : !alertsError && mergedAlerts.length === 0 ? (
-                <div role="status" className="flex flex-col items-center justify-center py-16 gap-2 text-center text-muted-foreground">
-                  <CheckCircle2 className="size-8 text-muted-foreground/60" />
-                  <p className="text-xs font-semibold text-foreground">No alerts in this view</p>
-                  <p className="text-[11px]">The alert feed responded with no active alerts.</p>
-                </div>
-              ) : (
-                mergedAlerts.map((alert) => (
-                  <AlertItemCard key={alert.id} alert={alert} onAck={handleAck} />
-                ))
-              )}
+              {/* Only the data is muted when stale; warnings above stay at full strength. */}
+              <div className={cn('flex flex-col gap-2.5', staleClass(alertsStale))}>
+                {alertsLoading ? (
+                  <div role="status" className="flex py-12 items-center justify-center text-xs font-mono text-muted-foreground">
+                    Loading live alerts...
+                  </div>
+                ) : !alertsError && mergedAlerts.length === 0 ? (
+                  <div role="status" className="flex flex-col items-center justify-center py-16 gap-2 text-center text-muted-foreground">
+                    <CheckCircle2 className="size-8 text-muted-foreground/60" />
+                    <p className="text-xs font-semibold text-foreground">No alerts in this view</p>
+                    <p className="text-[11px]">The alert feed responded with no active alerts.</p>
+                  </div>
+                ) : (
+                  mergedAlerts.map((alert) => (
+                    <AlertItemCard key={alert.id} alert={alert} onAck={handleAck} />
+                  ))
+                )}
+              </div>
             </CardContent>
           </Card>
         </div>
@@ -495,6 +518,12 @@ export function LiveAlertsAndDetectionsTab() {
                   <CardDescription className="text-xs text-muted-foreground">
                     Chronological audit log of face recognition events and dwell periods across all cameras
                   </CardDescription>
+                  <DataFreshness
+                    updatedAt={ledgerUpdatedAt}
+                    intervalMs={feedPollMs}
+                    failed={ledgerFailed}
+                    className="mt-1.5"
+                  />
                 </div>
 
                 {/* View Mode Toggle */}
@@ -641,7 +670,18 @@ export function LiveAlertsAndDetectionsTab() {
               </div>
             </CardHeader>
 
-            <CardContent className="p-0 overflow-x-auto min-h-[460px]">
+            {ledgerFailed && (
+              <FeedErrorNotice
+                className="m-3"
+                title={activeItems.length > 0 ? 'Ledger not updating' : 'Ledger unavailable'}
+                description={
+                  activeItems.length > 0
+                    ? 'Showing the last known entries. Recent detections may be missing.'
+                    : 'Detections could not be loaded. Do not assume nothing was detected.'
+                }
+              />
+            )}
+            <CardContent className={cn('p-0 overflow-x-auto min-h-[460px]', staleClass(ledgerStale))}>
               {/* ================= VIEW 1: Presence Episodes Table ================= */}
               {viewMode === 'episodes' ? (
                 <Table>
