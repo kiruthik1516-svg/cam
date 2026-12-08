@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 import { useCurrentUser } from '@/lib/auth-context'
 import { Toggle, VisionLayerToggles } from '@/components/dashboard/vision-layer-toggles'
 import { fetchCameras } from '@/lib/api/cameras'
+import { confirmAction } from '@/lib/dialogs'
 import {
   deleteVisionRule,
   fetchCameraRoiZones,
@@ -365,7 +366,15 @@ export function VisionLayersTab() {
                           size="xs"
                           variant="ghost"
                           aria-label={`Delete ${rule.name}`}
-                          onClick={() => { if (window.confirm(`Delete rule "${rule.name}"?`)) deleteMut.mutate(rule.id) }}
+                          onClick={async () => {
+                            const ok = await confirmAction({
+                              title: 'Delete rule?',
+                              description: `Delete rule "${rule.name}"?`,
+                              confirmLabel: 'Delete rule',
+                              destructive: true,
+                            })
+                            if (ok) deleteMut.mutate(rule.id)
+                          }}
                         >
                           <Trash2 className="h-3.5 w-3.5 text-destructive" />
                         </Button>

@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Toaster } from '@/components/ui/toaster'
+import { DialogHost } from '@/components/ui/dialog-host'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { AuthProvider } from '@/lib/auth-context'
 import { useState, useEffect } from 'react'
@@ -40,6 +41,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
           <TooltipProvider>
             {children}
             <Toaster />
+            <DialogHost />
           </TooltipProvider>
         </AuthProvider>
       </QueryClientProvider>

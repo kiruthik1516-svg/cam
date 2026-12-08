@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { Badge } from '@/components/ui/badge'
 import type { Camera, CameraConfigProfile } from '@/lib/types'
+import { confirmAction } from '@/lib/dialogs'
 import {
   X,
   Sliders,
@@ -84,10 +85,14 @@ export function CameraConfigDialog({
     saveMutation.mutate(draft)
   }
 
-  const handleRollback = () => {
-    if (confirm(`Roll back camera "${camera.name}" to its previous known configuration?`)) {
-      rollbackMutation.mutate()
-    }
+  const handleRollback = async () => {
+    const ok = await confirmAction({
+      title: 'Roll back configuration?',
+      description: `Roll back camera "${camera.name}" to its previous known configuration?`,
+      confirmLabel: 'Roll back',
+      destructive: true,
+    })
+    if (ok) rollbackMutation.mutate()
   }
 
   return (

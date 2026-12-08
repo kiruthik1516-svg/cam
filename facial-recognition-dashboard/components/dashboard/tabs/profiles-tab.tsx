@@ -29,6 +29,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { errorMessage, notify } from '@/lib/notify'
+import { confirmAction, promptText } from '@/lib/dialogs'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import {
   Dialog,
@@ -705,11 +706,13 @@ function UnregisteredVectorsPanel({ profiles }: { profiles: Profile[] }) {
       notify.info('No low-quality (<=55%) single-sighting captures older than 1 day found in this view.')
       return
     }
-    if (
-      window.confirm(
-        `Purge ${preview.matched_count} single-sighting capture(s) with quality <= 55% older than 1 day? This frees up the Unregistered Vectors list without touching multi-sighting subjects.`,
-      )
-    ) {
+    const ok = await confirmAction({
+      title: 'Purge low-quality captures?',
+      description: `Purge ${preview.matched_count} single-sighting capture(s) with quality <= 55% older than 1 day? This frees up the Unregistered Vectors list without touching multi-sighting subjects.`,
+      confirmLabel: `Purge ${preview.matched_count}`,
+      destructive: true,
+    })
+    if (ok) {
       await bulkDeleteMutation.mutateAsync({
         purge_noise: true,
         max_sightings: 1,
@@ -731,11 +734,13 @@ function UnregisteredVectorsPanel({ profiles }: { profiles: Profile[] }) {
       notify.info('No obsolete legacy-model unknown clusters found.')
       return
     }
-    if (
-      window.confirm(
-        `Clean ${preview.matched_count} obsolete legacy-model (e.g. w600k_mbf_v1) unknown cluster(s)? Active-model (${suggestionsData?.summary?.active_model_version || 'omz_reid_0095_v1'}) clusters and all enrolled profiles remain untouched.`,
-      )
-    ) {
+    const ok = await confirmAction({
+      title: 'Clean legacy clusters?',
+      description: `Clean ${preview.matched_count} obsolete legacy-model (e.g. w600k_mbf_v1) unknown cluster(s)? Active-model (${suggestionsData?.summary?.active_model_version || 'omz_reid_0095_v1'}) clusters and all enrolled profiles remain untouched.`,
+      confirmLabel: `Clean ${preview.matched_count}`,
+      destructive: true,
+    })
+    if (ok) {
       await bulkDeleteMutation.mutateAsync({
         purge_legacy: true,
         mode,
@@ -935,10 +940,14 @@ function UnregisteredVectorsPanel({ profiles }: { profiles: Profile[] }) {
                   size="xs"
                   variant="destructive"
                   disabled={bulkDeleteMutation.isPending}
-                  onClick={() => {
-                    if (window.confirm(`Delete ${selectedIds.length} selected unregistered cluster(s)?`)) {
-                      bulkDeleteMutation.mutate({ subject_ids: selectedIds })
-                    }
+                  onClick={async () => {
+                    const ok = await confirmAction({
+                      title: 'Delete selected clusters?',
+                      description: `Delete ${selectedIds.length} selected unregistered cluster(s)?`,
+                      confirmLabel: `Delete ${selectedIds.length}`,
+                      destructive: true,
+                    })
+                    if (ok) bulkDeleteMutation.mutate({ subject_ids: selectedIds })
                   }}
                 >
                   <Trash2 className="size-3 mr-1" /> Delete
@@ -1040,10 +1049,14 @@ function UnregisteredVectorsPanel({ profiles }: { profiles: Profile[] }) {
                       title="Delete subject group"
                       aria-label={`Delete ${subject.displayName}`}
                       className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                      onClick={() => {
-                        if (window.confirm(`Delete ${subject.displayName} and all ${subject.captureCount} events?`)) {
-                          deleteSubjectMutation.mutate(subject.id)
-                        }
+                      onClick={async () => {
+                        const ok = await confirmAction({
+                          title: 'Delete subject?',
+                          description: `Delete ${subject.displayName} and all ${subject.captureCount} events?`,
+                          confirmLabel: 'Delete subject',
+                          destructive: true,
+                        })
+                        if (ok) deleteSubjectMutation.mutate(subject.id)
                       }}
                     >
                       <Trash2 className="size-3.5" />
@@ -1111,9 +1124,13 @@ function UnregisteredVectorsPanel({ profiles }: { profiles: Profile[] }) {
                     <Button
                       size="xs"
                       variant="ghost"
-                      onClick={() => {
-                        const name = window.prompt('Rename subject', subject.displayName)
-                        if (name?.trim()) renameMutation.mutate({ id: subject.id, name })
+                      onClick={async () => {
+                        const name = await promptText({
+                          title: 'Rename subject',
+                          label: 'Subject name',
+                          initialValue: subject.displayName,
+                        })
+                        if (name) renameMutation.mutate({ id: subject.id, name })
                       }}
                     >
                       <Pencil className="size-3 mr-1" /> Rename
@@ -1162,10 +1179,14 @@ function UnregisteredVectorsPanel({ profiles }: { profiles: Profile[] }) {
                       variant="ghost"
                       title={`Delete event ${eventId}`}
                       className="font-mono text-[10px] text-muted-foreground hover:text-destructive"
-                      onClick={() => {
-                        if (window.confirm('Delete this event?')) {
-                          deleteEventMutation.mutate({ subjectId: subject.id, eventId })
-                        }
+                      onClick={async () => {
+                        const ok = await confirmAction({
+                          title: 'Delete event?',
+                          description: `Delete event ${eventId.slice(0, 8)}? This cannot be undone.`,
+                          confirmLabel: 'Delete event',
+                          destructive: true,
+                        })
+                        if (ok) deleteEventMutation.mutate({ subjectId: subject.id, eventId })
                       }}
                     >
                       {eventId.slice(0, 8)} <Trash2 className="size-2.5 ml-1" />
@@ -1594,8 +1615,24 @@ export function ProfilesTab() {
                   addingPhotos={addPhotosMutation.isPending}
                   onAddPhotos={(files) => addPhotosMutation.mutate({ profileId: p.id, files })}
                   onSave={(changes) => updateMutation.mutate({ profileId: p.id, ...changes })}
-                  onClearVectors={() => { if (window.confirm(`Remove all ${p.embeddingCount} vectors for ${p.name}?`)) clearVectorsMutation.mutate(p.id) }}
-                  onDelete={() => { if (window.confirm(`Delete ${p.name} and its vectors? Historical detections will remain.`)) deleteMutation.mutate(p.id) }}
+                  onClearVectors={async () => {
+                    const ok = await confirmAction({
+                      title: 'Remove all vectors?',
+                      description: `Remove all ${p.embeddingCount} vectors for ${p.name}?`,
+                      confirmLabel: 'Remove vectors',
+                      destructive: true,
+                    })
+                    if (ok) clearVectorsMutation.mutate(p.id)
+                  }}
+                  onDelete={async () => {
+                    const ok = await confirmAction({
+                      title: 'Delete profile?',
+                      description: `Delete ${p.name} and its vectors? Historical detections will remain.`,
+                      confirmLabel: 'Delete profile',
+                      destructive: true,
+                    })
+                    if (ok) deleteMutation.mutate(p.id)
+                  }}
                 />
               ))}
             </div>

@@ -31,6 +31,7 @@ import {
 } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import { formatTime } from '@/lib/format'
+import { confirmAction } from '@/lib/dialogs'
 import {
   Users,
   UserPlus,
@@ -441,10 +442,14 @@ export function AccessControlPanel() {
                               <Button
                                 size="xs"
                                 variant="ghost"
-                                onClick={() => {
-                                  if (confirm(`Permanently revoke and delete account for "${u.username}"?`)) {
-                                    deleteUserMutation.mutate(u.id)
-                                  }
+                                onClick={async () => {
+                                  const ok = await confirmAction({
+                                    title: 'Delete account?',
+                                    description: `Permanently revoke and delete account for "${u.username}"?`,
+                                    confirmLabel: 'Delete account',
+                                    destructive: true,
+                                  })
+                                  if (ok) deleteUserMutation.mutate(u.id)
                                 }}
                                 className="h-7 text-destructive hover:bg-destructive/10 hover:text-destructive"
                               >
@@ -700,10 +705,14 @@ export function AccessControlPanel() {
                             <Button
                               size="xs"
                               variant="ghost"
-                              onClick={() => {
-                                if (confirm(`Revoke edge key for "${k.name}"? This will immediately disconnect the node.`)) {
-                                  revokeKeyMutation.mutate(k.id)
-                                }
+                              onClick={async () => {
+                                const ok = await confirmAction({
+                                  title: 'Revoke edge key?',
+                                  description: `Revoke edge key for "${k.name}"? This will immediately disconnect the node.`,
+                                  confirmLabel: 'Revoke key',
+                                  destructive: true,
+                                })
+                                if (ok) revokeKeyMutation.mutate(k.id)
                               }}
                               className="h-7 text-destructive hover:bg-destructive/10 hover:text-destructive"
                             >
@@ -739,10 +748,14 @@ export function AccessControlPanel() {
                 {canAdmin && (
                   <Button
                     size="sm"
-                    onClick={() => {
-                      if (confirm('Execute biometric data retention purge now? Raw face crop thumbnails older than policy will be removed.')) {
-                        purgeRetentionMutation.mutate({ preserveFlaggedAlerts: true })
-                      }
+                    onClick={async () => {
+                      const ok = await confirmAction({
+                        title: 'Run retention purge now?',
+                        description: 'Raw face crop thumbnails older than policy will be removed. Event logs and enrollment galleries are kept.',
+                        confirmLabel: 'Run purge',
+                        destructive: true,
+                      })
+                      if (ok) purgeRetentionMutation.mutate({ preserveFlaggedAlerts: true })
                     }}
                     disabled={purgeRetentionMutation.isPending}
                     className="gap-1.5 h-8 text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white"

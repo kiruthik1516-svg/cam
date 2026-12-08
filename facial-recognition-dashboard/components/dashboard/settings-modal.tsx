@@ -49,6 +49,7 @@ import {
 import { fetchCameras, fetchCameraConfig, saveCameraConfig, createCamera, updateCamera, deleteCamera, testCameraStream } from '@/lib/api/cameras'
 import { authFetch } from '@/lib/api/config'
 import type { Camera } from '@/lib/types'
+import { confirmAction } from '@/lib/dialogs'
 import { VisionLayerToggles } from '@/components/dashboard/vision-layer-toggles'
 
 interface SettingsModalProps {
@@ -316,9 +317,13 @@ export function SettingsModal({ open, onOpenChange, initialTab = 'cameras' }: Se
   }
 
   const handleDeleteCamera = async (id: string) => {
-    if (!confirm(`Are you sure you want to delete camera '${id}'? This will clean up its state frame slots and configs.`)) {
-      return
-    }
+    const ok = await confirmAction({
+      title: 'Delete camera?',
+      description: `Delete camera '${id}'? This will clean up its state frame slots and configs.`,
+      confirmLabel: 'Delete camera',
+      destructive: true,
+    })
+    if (!ok) return
     try {
       await deleteCamera(id)
       setStatusMsg({ type: 'success', text: `Camera ${id} deleted.` })
