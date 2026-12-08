@@ -28,6 +28,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
+import { errorMessage, notify } from '@/lib/notify'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import {
   Dialog,
@@ -368,7 +369,7 @@ function DedupPanel({ mode }: { mode: string }) {
       queryClient.invalidateQueries({ queryKey: ['profiles'] })
       queryClient.invalidateQueries({ queryKey: ['unregistered-suggestions'] })
     },
-    onError: (err: any) => alert(`Failed to merge profiles: ${err?.message || 'Unknown error'}`),
+    onError: (err: any) => notify.error(errorMessage('Failed to merge profiles', err)),
   })
 
   return (
@@ -577,7 +578,7 @@ function UnregisteredVectorsPanel({ profiles }: { profiles: Profile[] }) {
   const renameMutation = useMutation({
     mutationFn: ({ id, name }: { id: string; name: string }) => renameUnregisteredSubject(id, name),
     onSuccess: refresh,
-    onError: (err: any) => alert(`Failed to rename subject: ${err?.message || 'Unknown error'}`),
+    onError: (err: any) => notify.error(errorMessage('Failed to rename subject', err)),
   })
   const registerMutation = useMutation({
     mutationFn: ({ id, name, role, department }: { id: string; name: string; role: ProfileRole; department?: string }) =>
@@ -587,7 +588,7 @@ function UnregisteredVectorsPanel({ profiles }: { profiles: Profile[] }) {
       queryClient.invalidateQueries({ queryKey: ['profiles'] })
       setSelectedSubject(null)
     },
-    onError: (err: any) => alert(`Failed to register profile: ${err?.message || 'Unknown error'}`),
+    onError: (err: any) => notify.error(errorMessage('Failed to register profile', err)),
   })
   const assignMutation = useMutation({
     mutationFn: ({ id, profileId }: { id: string; profileId: string }) => assignUnregisteredSubject(id, profileId),
@@ -596,22 +597,22 @@ function UnregisteredVectorsPanel({ profiles }: { profiles: Profile[] }) {
       queryClient.invalidateQueries({ queryKey: ['profiles'] })
       setSelectedSubject(null)
     },
-    onError: (err: any) => alert(`Failed to assign to profile: ${err?.message || 'Unknown error'}`),
+    onError: (err: any) => notify.error(errorMessage('Failed to assign to profile', err)),
   })
   const mergeMutation = useMutation({
     mutationFn: ({ id, sourceId }: { id: string; sourceId: string }) => mergeUnregisteredSubjects(id, sourceId),
     onSuccess: refresh,
-    onError: (err: any) => alert(`Failed to merge subjects: ${err?.message || 'Unknown error'}`),
+    onError: (err: any) => notify.error(errorMessage('Failed to merge subjects', err)),
   })
   const deleteEventMutation = useMutation({
     mutationFn: ({ subjectId, eventId }: { subjectId: string; eventId: string }) => deleteUnregisteredEvent(subjectId, eventId),
     onSuccess: refresh,
-    onError: (err: any) => alert(`Failed to delete event: ${err?.message || 'Unknown error'}`),
+    onError: (err: any) => notify.error(errorMessage('Failed to delete event', err)),
   })
   const deleteSubjectMutation = useMutation({
     mutationFn: deleteUnregisteredSubject,
     onSuccess: refresh,
-    onError: (err: any) => alert(`Failed to delete subject: ${err?.message || 'Unknown error'}`),
+    onError: (err: any) => notify.error(errorMessage('Failed to delete subject', err)),
   })
   const bulkMergeMutation = useMutation({
     mutationFn: ({ targetId, sourceIds }: { targetId: string; sourceIds: string[] }) =>
@@ -620,7 +621,7 @@ function UnregisteredVectorsPanel({ profiles }: { profiles: Profile[] }) {
       setSelectedIds([])
       refresh()
     },
-    onError: (err: any) => alert(`Bulk merge failed: ${err?.message || 'Unknown error'}`),
+    onError: (err: any) => notify.error(errorMessage('Bulk merge failed', err)),
   })
   const bulkDeleteMutation = useMutation({
     mutationFn: bulkDeleteUnregisteredSubjects,
@@ -630,7 +631,7 @@ function UnregisteredVectorsPanel({ profiles }: { profiles: Profile[] }) {
         refresh()
       }
     },
-    onError: (err: any) => alert(`Bulk delete failed: ${err?.message || 'Unknown error'}`),
+    onError: (err: any) => notify.error(errorMessage('Bulk delete failed', err)),
   })
 
   const [selectedSubject, setSelectedSubject] = useState<UnregisteredSubject | null>(null)
@@ -682,7 +683,16 @@ function UnregisteredVectorsPanel({ profiles }: { profiles: Profile[] }) {
     queryClient.invalidateQueries({ queryKey: ['profiles'] })
   }
 
-  const handlePurgeNoise = async () => {
+  // The mutation's onError already reports the failure; swallow the rethrow so the
+  // click handler doesn't also raise an unhandled promise rejection.
+  const handlePurgeNoise = () => {
+    purgeNoise().catch(() => {})
+  }
+  const handlePurgeLegacy = () => {
+    purgeLegacy().catch(() => {})
+  }
+
+  const purgeNoise = async () => {
     const preview = await bulkDeleteMutation.mutateAsync({
       purge_noise: true,
       max_sightings: 1,
@@ -692,7 +702,7 @@ function UnregisteredVectorsPanel({ profiles }: { profiles: Profile[] }) {
       dry_run: true,
     })
     if (preview.matched_count === 0) {
-      alert('No low-quality (<=55%) single-sighting captures older than 1 day found in this view.')
+      notify.info('No low-quality (<=55%) single-sighting captures older than 1 day found in this view.')
       return
     }
     if (
@@ -711,14 +721,14 @@ function UnregisteredVectorsPanel({ profiles }: { profiles: Profile[] }) {
     }
   }
 
-  const handlePurgeLegacy = async () => {
+  const purgeLegacy = async () => {
     const preview = await bulkDeleteMutation.mutateAsync({
       purge_legacy: true,
       mode,
       dry_run: true,
     })
     if (preview.matched_count === 0) {
-      alert('No obsolete legacy-model unknown clusters found.')
+      notify.info('No obsolete legacy-model unknown clusters found.')
       return
     }
     if (
@@ -1441,7 +1451,7 @@ export function ProfilesTab() {
       setReindexNotice(`Indexed active-model photo(s) for ${updated.name}.`)
       setTimeout(() => setReindexNotice(null), 5000)
     },
-    onError: (err: any) => alert(`Failed to index photos: ${err?.message || 'Unknown error'}`),
+    onError: (err: any) => notify.error(errorMessage('Failed to index photos', err)),
   })
   const reindexMutation = useMutation({
     mutationFn: reindexProfilesFromDetections,
@@ -1458,7 +1468,7 @@ export function ProfilesTab() {
       setReindexNotice(msg)
       setTimeout(() => setReindexNotice(null), 9000)
     },
-    onError: (err: any) => alert(`Auto-reindex failed: ${err?.message || 'Unknown error'}`),
+    onError: (err: any) => notify.error(errorMessage('Auto-reindex failed', err)),
   })
 
   const needsReindexProfiles = useMemo(

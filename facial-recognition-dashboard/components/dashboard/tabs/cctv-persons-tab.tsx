@@ -15,6 +15,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
+import { errorMessage, notify } from '@/lib/notify'
 import {
   Table,
   TableBody,
@@ -363,7 +364,7 @@ export function CctvPersonsTab({
       setMergeSourcePerson(null)
     } catch (err) {
       console.error('Merge failed:', err)
-      alert(`Merge operation failed: ${err instanceof Error ? err.message : String(err)}`)
+      notify.error(errorMessage('Merge operation failed', err))
     } finally {
       setIsMerging(false)
     }
@@ -392,7 +393,7 @@ export function CctvPersonsTab({
       }
     } catch (err) {
       console.error('Assign failed:', err)
-      alert(`Assign operation failed: ${err instanceof Error ? err.message : String(err)}`)
+      notify.error(errorMessage('Assign operation failed', err))
     } finally {
       setIsRenaming(false)
     }
@@ -418,7 +419,7 @@ export function CctvPersonsTab({
       }
     } catch (err) {
       console.error('Rename failed:', err)
-      alert(`Rename operation failed: ${err instanceof Error ? err.message : String(err)}`)
+      notify.error(errorMessage('Rename operation failed', err))
     } finally {
       setIsRenaming(false)
     }
@@ -455,7 +456,7 @@ export function CctvPersonsTab({
       setTransferTargetKey('')
     } catch (err) {
       console.error('Transfer failed:', err)
-      alert(`Transfer failed: ${err instanceof Error ? err.message : String(err)}`)
+      notify.error(errorMessage('Transfer failed', err))
     } finally {
       setIsTransferring(false)
     }
