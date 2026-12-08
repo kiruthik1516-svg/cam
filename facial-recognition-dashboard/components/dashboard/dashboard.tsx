@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -20,13 +20,13 @@ import { HazardShieldTab } from './tabs/hazard-shield-tab'
 import { LiveAlertsAndDetectionsTab } from './tabs/alerts-and-detections-tab'
 import { VisionLayersTab } from './tabs/vision-layers-tab'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   connectAlertsWebSocket,
   connectCamerasWebSocket,
   connectKpisWebSocket,
   adaptFaceLog,
-  adaptUnknownCapture,
+  fetchAlerts,
 } from '@/lib/api'
 import {
   DashboardModeProvider,
@@ -50,8 +50,64 @@ import {
   Package,
   BellRing,
   BrainCircuit,
+  TriangleAlert,
 } from 'lucide-react'
 import { ExportReportModal } from './export-report-modal'
+
+/**
+ * Fullscreen CCTV mode removes the top nav and the alert sidebar, so alerts would
+ * have nowhere to appear. This compact strip stays visible there: it only renders
+ * when there are unacknowledged alerts, or when the alert feed itself is failing
+ * (a dead feed must not look the same as "no alerts").
+ */
+function FullscreenAlertStrip({ onExit }: { onExit: () => void }) {
+  const { mode, selectedBatchId } = useDashboardMode()
+  const { data, isError } = useQuery({
+    queryKey: ['alerts', mode, selectedBatchId],
+    queryFn: () => fetchAlerts(50, mode, selectedBatchId ?? undefined),
+    refetchInterval: mode === 'live' ? 3000 : false,
+  })
+
+  const unacked = (data ?? []).filter((a) => !a.acknowledged)
+  const critical = unacked.filter((a) => a.severity === 'critical')
+  const latest = critical[0] ?? unacked[0]
+
+  if (!isError && unacked.length === 0) return null
+
+  const urgent = isError || critical.length > 0
+  return (
+    <div
+      role={urgent ? 'alert' : 'status'}
+      className={cn(
+        'fixed left-1/2 top-1 z-[60] flex max-w-[min(92vw,640px)] -translate-x-1/2 items-center gap-2.5 rounded-md border px-3 py-1.5 text-xs shadow-lg',
+        urgent
+          ? 'border-destructive/60 bg-destructive/90 text-destructive-foreground'
+          : 'border-warning/50 bg-card text-foreground',
+      )}
+    >
+      <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 truncate font-semibold">
+        {isError
+          ? 'Alert feed unavailable'
+          : `${unacked.length} unacknowledged${critical.length ? ` · ${critical.length} critical` : ''}`}
+        {!isError && latest ? (
+          <span className="ml-2 font-normal opacity-90">
+            {latest.profileName || 'Unidentified target'} · {latest.cameraName || latest.cameraId}
+          </span>
+        ) : null}
+      </span>
+      <Button
+        type="button"
+        size="xs"
+        variant="outline"
+        className="shrink-0 border-current bg-transparent text-current hover:bg-white/15"
+        onClick={onExit}
+      >
+        Review
+      </Button>
+    </div>
+  )
+}
 
 interface TabDefinition {
   value: string
@@ -184,8 +240,31 @@ function DashboardInner() {
     return () => window.removeEventListener('switch-dashboard-tab', handleTabSwitch)
   }, [workspace, setWorkspace])
 
+  // `mode` is read through a ref so toggling Live/Archive does NOT tear down and
+  // reopen the sockets (events were being lost during the reconnect gap).
+  const modeRef = useRef(mode)
+  useEffect(() => {
+    modeRef.current = mode
+  }, [mode])
+
   // Global WebSocket Sentry listener (always listening regardless of mode)
   useEffect(() => {
+    // Coalesce bursts of socket events into one refetch per query-key group.
+    // (Previously this wrote to ['face-logs'] / ['unknown-captures'] directly, but
+    // every real query uses a longer key, so those writes landed in caches nobody reads.)
+    const pending = new Set<string>()
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const scheduleInvalidate = (...keys: string[]) => {
+      keys.forEach((k) => pending.add(k))
+      if (timer) return
+      timer = setTimeout(() => {
+        timer = null
+        const batch = Array.from(pending)
+        pending.clear()
+        batch.forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }))
+      }, 300)
+    }
+
     const wsAlerts = connectAlertsWebSocket((data: unknown) => {
       const alertData = data as Record<string, unknown> | null
       if (alertData && alertData.id) {
@@ -194,7 +273,7 @@ function DashboardInner() {
 
           // If in Archive mode and an alert comes from a live camera, trigger Live Sentry banner
           if (
-            mode === 'archive' &&
+            modeRef.current === 'archive' &&
             (newLog.status === 'flagged' || (newLog as any).role === 'blacklist' || (newLog as any).role === 'watchlist')
           ) {
             setLiveSentryAlert({
@@ -205,47 +284,28 @@ function DashboardInner() {
               timestamp: newLog.timestamp,
             })
           }
-
-          queryClient.setQueryData(['face-logs'], (oldData: unknown) => {
-            const list = Array.isArray(oldData) ? oldData : []
-            return [newLog, ...list].slice(0, 100)
-          })
-
-          if (newLog.status === 'unknown') {
-            const newUnknown = adaptUnknownCapture(alertData)
-            queryClient.setQueryData(['unknown-captures'], (oldData: unknown) => {
-              const list = Array.isArray(oldData) ? oldData : []
-              return [newUnknown, ...list].slice(0, 100)
-            })
-          }
         } catch (e) {
           console.error('WebSocket adaptation error:', e)
         }
-        queryClient.invalidateQueries({ queryKey: ['alerts'] })
-      } else {
-        queryClient.invalidateQueries({ queryKey: ['alerts'] })
-        queryClient.invalidateQueries({ queryKey: ['face-logs'] })
-        queryClient.invalidateQueries({ queryKey: ['unknown-captures'] })
       }
+      scheduleInvalidate('alerts', 'face-logs')
     })
 
     const wsCameras = connectCamerasWebSocket(() => {
-      queryClient.invalidateQueries({ queryKey: ['cameras'] })
+      scheduleInvalidate('cameras')
     })
 
     const wsKpis = connectKpisWebSocket(() => {
-      queryClient.invalidateQueries({ queryKey: ['kpis'] })
-      queryClient.invalidateQueries({ queryKey: ['footfall'] })
-      queryClient.invalidateQueries({ queryKey: ['attendance'] })
-      queryClient.invalidateQueries({ queryKey: ['gender-dist'] })
+      scheduleInvalidate('kpis', 'footfall', 'attendance', 'gender-dist')
     })
 
     return () => {
+      if (timer) clearTimeout(timer)
       wsAlerts.close()
       wsCameras.close()
       wsKpis.close()
     }
-  }, [queryClient, mode])
+  }, [queryClient])
 
   const currentTabs = WORKSPACE_TABS[workspace] || WORKSPACE_TABS.sentry
 
@@ -254,10 +314,11 @@ function DashboardInner() {
   return (
     <div className={cn("min-h-screen", isDvrActive && "overflow-hidden")}>
       {!isDvrActive && <TopNav />}
+      {isDvrActive && <FullscreenAlertStrip onExit={handleToggleDvrFullscreen} />}
 
       {/* Floating Live Sentry Alert Banner (Interruption if live alert happens while viewing archive) */}
       {!isDvrActive && liveSentryAlert && mode === 'archive' && (
-        <div className="fixed bottom-6 right-6 z-50 flex max-w-md items-center gap-3 rounded-xl border border-destructive/50 bg-card/95 p-4 shadow-2xl backdrop-blur-md animate-in slide-in-from-bottom-5">
+        <div role="alert" className="fixed bottom-6 right-6 z-50 flex max-w-md items-center gap-3 rounded-xl border border-destructive/50 bg-card/95 p-4 shadow-2xl backdrop-blur-md animate-in slide-in-from-bottom-5">
           <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-destructive/20 text-destructive ring-1 ring-destructive/40">
             <Radio className="size-5 animate-pulse" />
           </div>

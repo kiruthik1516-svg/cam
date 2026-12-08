@@ -1,9 +1,8 @@
 'use client'
 
 import { Fragment, useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import {
-  acknowledgeAlert,
   fetchAlerts,
   fetchFaceLogs,
   fetchCameraEpisodes,
@@ -24,11 +23,13 @@ import {
 import {
   ConfidenceMeter,
   FaceTile,
+  FeedErrorNotice,
   PpeBadge,
   RoleBadge,
   SectionHeading,
   StatusBadge,
 } from '@/components/dashboard/shared'
+import { useAcknowledgeAlert } from '@/lib/use-acknowledge-alert'
 import { formatTime, formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { Alert, DetectionStatus } from '@/lib/types'
@@ -152,15 +153,21 @@ function AlertItemCard({
 
 export function LiveAlertsAndDetectionsTab() {
   const { mode, selectedBatchId } = useDashboardMode()
-  const queryClient = useQueryClient()
   const { canEdit } = useCurrentUser()
 
   // Queries
-  const { data: alerts = [], isLoading: alertsLoading } = useQuery({
+  const {
+    data: alertsData,
+    isLoading: alertsLoading,
+    isError: alertsError,
+    isFetching: alertsFetching,
+    refetch: refetchAlerts,
+  } = useQuery({
     queryKey: ['alerts', mode, selectedBatchId],
     queryFn: () => fetchAlerts(50, mode, selectedBatchId ?? undefined),
     refetchInterval: mode === 'live' ? 3000 : false,
   })
+  const alerts = useMemo(() => alertsData ?? [], [alertsData])
 
   const { data: cameras = [] } = useQuery({
     queryKey: ['cameras'],
@@ -179,7 +186,6 @@ export function LiveAlertsAndDetectionsTab() {
   const [page, setPage] = useState(0)
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null)
   const [expandedEpisodeId, setExpandedEpisodeId] = useState<string | null>(null)
-  const [ackedLocal, setAckedLocal] = useState<string[]>([])
 
   // Sorting state
   type SortField = 'in_time' | 'out_time' | 'dwell' | 'subject' | 'camera' | 'confidence' | 'detections'
@@ -210,21 +216,10 @@ export function LiveAlertsAndDetectionsTab() {
     refetchInterval: mode === 'live' ? 5000 : false,
   })
 
-  const ackMutation = useMutation({
-    mutationFn: (id: string) => acknowledgeAlert(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['alerts'] })
-    },
-  })
+  const ackMutation = useAcknowledgeAlert()
+  const handleAck = (id: string) => ackMutation.mutate(id)
 
-  const handleAck = (id: string) => {
-    setAckedLocal((prev) => (prev.includes(id) ? prev : [...prev, id]))
-    ackMutation.mutate(id)
-  }
-
-  const mergedAlerts = useMemo(() => {
-    return alerts.map((a) => (ackedLocal.includes(a.id) ? { ...a, acknowledged: true } : a))
-  }, [alerts, ackedLocal])
+  const mergedAlerts = alerts
 
   const criticalCount = useMemo(() => mergedAlerts.filter((a) => a.severity === 'critical' && !a.acknowledged).length, [mergedAlerts])
   const highCount = useMemo(() => mergedAlerts.filter((a) => a.severity === 'high' && !a.acknowledged).length, [mergedAlerts])
@@ -353,7 +348,7 @@ export function LiveAlertsAndDetectionsTab() {
   const pagedItems = activeItems.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE)
 
   return (
-    <div className="flex flex-col gap-4 p-4 max-w-[1720px] mx-auto select-none">
+    <div className="flex flex-col gap-4 p-4 max-w-[1720px] mx-auto">
       {/* Top Telemetry / KPI Summary Bar */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="border-border/60 bg-card/60 backdrop-blur-sm">
@@ -446,15 +441,33 @@ export function LiveAlertsAndDetectionsTab() {
             </CardHeader>
 
             <CardContent className="p-3 flex-1 flex flex-col gap-2.5 overflow-y-auto max-h-[760px]">
+              {ackMutation.isError && (
+                <FeedErrorNotice
+                  title="Acknowledge failed"
+                  description="The alert is still unacknowledged. Try again."
+                />
+              )}
+              {alertsError && (
+                <FeedErrorNotice
+                  title={alertsData ? 'Alert feed not updating' : 'Alert feed unavailable'}
+                  description={
+                    alertsData
+                      ? 'Showing the last known alerts. New alerts may be missing.'
+                      : 'Alerts could not be loaded. Do not assume there are none.'
+                  }
+                  onRetry={() => refetchAlerts()}
+                  retrying={alertsFetching}
+                />
+              )}
               {alertsLoading ? (
-                <div className="flex py-12 items-center justify-center text-xs font-mono text-muted-foreground">
+                <div role="status" className="flex py-12 items-center justify-center text-xs font-mono text-muted-foreground">
                   Loading live alerts...
                 </div>
-              ) : mergedAlerts.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-16 gap-2 text-center text-muted-foreground">
-                  <CheckCircle2 className="size-8 text-emerald-400/80" />
-                  <p className="text-xs font-semibold text-foreground">Zero Active Alerts</p>
-                  <p className="text-[11px]">All perimeter security thresholds are within normal tolerance.</p>
+              ) : !alertsError && mergedAlerts.length === 0 ? (
+                <div role="status" className="flex flex-col items-center justify-center py-16 gap-2 text-center text-muted-foreground">
+                  <CheckCircle2 className="size-8 text-muted-foreground/60" />
+                  <p className="text-xs font-semibold text-foreground">No alerts in this view</p>
+                  <p className="text-[11px]">The alert feed responded with no active alerts.</p>
                 </div>
               ) : (
                 mergedAlerts.map((alert) => (
@@ -857,6 +870,7 @@ export function LiveAlertsAndDetectionsTab() {
                   variant="outline"
                   disabled={current === 0}
                   onClick={() => setPage((p) => Math.max(0, p - 1))}
+                  aria-label="Previous page"
                   className="h-7 w-7"
                 >
                   <ChevronLeft className="size-3.5" />
@@ -866,6 +880,7 @@ export function LiveAlertsAndDetectionsTab() {
                   variant="outline"
                   disabled={current >= pageCount - 1}
                   onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+                  aria-label="Next page"
                   className="h-7 w-7"
                 >
                   <ChevronRight className="size-3.5" />

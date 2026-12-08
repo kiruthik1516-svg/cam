@@ -51,7 +51,11 @@ function VersionBundleBadge() {
 
   return (
     <div className="group relative inline-block">
-      <span className="inline-flex cursor-help items-center gap-1.5 rounded-md border border-border/80 bg-muted/70 px-2 py-0.5 font-mono text-[11px] font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-muted">
+      <span
+        tabIndex={0}
+        aria-label={`AI model version bundle ${shortHash}`}
+        className="inline-flex cursor-help items-center gap-1.5 rounded-md border border-border/80 bg-muted/70 px-2 py-0.5 font-mono text-[11px] font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
         <Layers className="size-3 text-primary" />
         <span className="tracking-tight">{shortHash}</span>
         {bundle.isProductionReady && (
@@ -60,7 +64,7 @@ function VersionBundleBadge() {
       </span>
 
       {/* Hover popover tooltip */}
-      <div className="pointer-events-none absolute left-0 top-full z-50 mt-1 hidden w-64 rounded-lg border border-border bg-popover/95 p-3 shadow-xl backdrop-blur-md group-hover:block">
+      <div className="pointer-events-none absolute left-0 top-full z-50 mt-1 hidden w-64 rounded-lg border border-border bg-popover/95 p-3 shadow-xl backdrop-blur-md group-hover:block group-focus-within:block">
         <p className="text-xs font-semibold text-foreground">AI Model Version Bundle</p>
         <div className="mt-2 space-y-1 font-mono text-[10px] text-muted-foreground">
           <div className="flex justify-between">
@@ -91,15 +95,19 @@ function VersionBundleBadge() {
   )
 }
 
-function HealthDot({ health }: { health: SystemHealth }) {
-  const styles: Record<SystemHealth, string> = {
+/** `unknown` = the KPI feed has not answered (loading or failed). Never render that as healthy. */
+type HealthState = SystemHealth | 'unknown'
+
+function HealthDot({ health }: { health: HealthState }) {
+  const styles: Record<HealthState, string> = {
     green: 'bg-success shadow-[0_0_0_3px_var(--success)]/20',
     yellow: 'bg-warning',
     red: 'bg-destructive',
+    unknown: 'bg-transparent ring-2 ring-inset ring-muted-foreground/70',
   }
   return (
-    <span className="relative flex size-2.5">
-      {health !== 'green' && (
+    <span className="relative flex size-2.5" aria-hidden="true">
+      {health !== 'green' && health !== 'unknown' && (
         <span
           className={cn(
             'absolute inline-flex size-full animate-ping rounded-full opacity-60',
@@ -181,6 +189,7 @@ function UserBadge() {
         type="button"
         onClick={() => logout()}
         title={`Log out (${username})`}
+        aria-label={`Log out ${username}`}
         className="ml-1 flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/15 hover:text-destructive transition-colors"
       >
         <LogOut className="size-3.5" />
@@ -232,15 +241,17 @@ export function TopNav() {
     }
   }, [settingsOpen])
 
-  const { data: kpis } = useQuery({
+  const { data: kpis, isError: kpisError } = useQuery({
     queryKey: ['kpis', mode, selectedBatchId],
     queryFn: () => fetchKpis(mode, selectedBatchId ?? undefined),
   })
 
-  const health: SystemHealth =
+  // Fail closed: a missing/failed KPI feed is "unknown", never "nominal".
+  const health: HealthState =
     kpis?.systemHealth === 'green' || kpis?.systemHealth === 'yellow' || kpis?.systemHealth === 'red'
       ? kpis.systemHealth
-      : 'green'
+      : 'unknown'
+  const healthText = health === 'unknown' ? (kpisError ? 'No data' : 'Checking…') : healthLabel[health]
   const connectedCameras =
     typeof kpis?.connectedCameras === 'number' ? kpis.connectedCameras : null
   const totalCameras = typeof kpis?.totalCameras === 'number' ? kpis.totalCameras : null
@@ -285,6 +296,7 @@ export function TopNav() {
                   key={id}
                   type="button"
                   id={`ws-btn-${id}`}
+                  aria-pressed={isActive}
                   onClick={() => setWorkspace(id)}
                   className={cn(
                     "flex-1 sm:flex-initial flex items-center justify-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition-all whitespace-nowrap",
@@ -293,7 +305,7 @@ export function TopNav() {
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  <span className="text-sm">{icon}</span>
+                  <span className="text-sm" aria-hidden="true">{icon}</span>
                   <span>{label}</span>
                 </button>
               )
@@ -305,6 +317,7 @@ export function TopNav() {
             <button
               type="button"
               onClick={() => setMode('live')}
+              aria-pressed={mode === 'live'}
               className={cn(
                 "flex-1 sm:flex-initial flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-all whitespace-nowrap",
                 mode === 'live'
@@ -318,6 +331,7 @@ export function TopNav() {
             <button
               type="button"
               onClick={() => setMode('archive')}
+              aria-pressed={mode === 'archive'}
               className={cn(
                 "flex-1 sm:flex-initial flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-all whitespace-nowrap",
                 mode === 'archive'
@@ -353,10 +367,20 @@ export function TopNav() {
               </span>
             </div>
             <span className="text-border">|</span>
-            <div className="flex items-center gap-1.5" title="System Health">
+            <div
+              className="flex items-center gap-1.5"
+              title={health === 'unknown' ? 'System health unknown: KPI feed not responding' : 'System Health'}
+              role="status"
+              aria-label={`System health: ${healthText}`}
+            >
               <HealthDot health={health} />
-              <span className="text-[11px] font-sans font-medium text-foreground capitalize hidden xl:inline">
-                {healthLabel[health]}
+              <span
+                className={cn(
+                  'text-[11px] font-sans font-medium capitalize',
+                  health === 'unknown' ? 'text-muted-foreground' : 'text-foreground',
+                )}
+              >
+                {healthText}
               </span>
             </div>
           </div>
@@ -371,6 +395,7 @@ export function TopNav() {
               }}
               className="flex items-center justify-center size-8 rounded-lg border border-border/80 bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition-all shadow-sm"
               title="System Settings & Configuration Control Center"
+              aria-label="Open system settings"
             >
               <Settings className="size-4" />
             </button>

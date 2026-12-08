@@ -66,7 +66,7 @@ export function LineageDrawer({
               </p>
             </div>
           </div>
-          <Button variant="ghost" size="icon" onClick={onClose}>
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close lineage drawer">
             <X className="size-4" />
           </Button>
         </div>

@@ -109,11 +109,11 @@ export function CameraConfigDialog({
                 )}
               </div>
               <p className="font-mono text-xs text-muted-foreground">
-                {camera.id} Â· {camera.zone}
+                {camera.id} · {camera.zone}
               </p>
             </div>
           </div>
-          <Button variant="ghost" size="icon" onClick={onClose}>
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close camera configuration">
             <X className="size-4" />
           </Button>
         </div>

@@ -26,6 +26,7 @@ import { FaceTile } from '@/components/dashboard/shared'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { cn } from '@/lib/utils'
 import {
   Sparkles,
@@ -39,6 +40,12 @@ import {
   ArrowRight,
   Zap,
 } from 'lucide-react'
+
+type PendingConfirm =
+  | { kind: 'assign'; item: AssignSuggestion }
+  | { kind: 'merge'; item: MergeSuggestion }
+  | { kind: 'batch-assign' }
+  | { kind: 'batch-merge' }
 
 function SubjectMiniCard({
   entry,
@@ -69,6 +76,29 @@ function SubjectMiniCard({
   )
 }
 
+/** Preview of the pairs visible in this panel that a batch action will (at least) include. */
+function PairList({ lines }: { lines: string[] }) {
+  const shown = lines.slice(0, 8)
+  return (
+    <div className="max-h-48 overflow-y-auto rounded-md border border-border/60 bg-muted/20 p-2 font-mono text-xs">
+      {shown.length === 0 ? (
+        <p className="text-muted-foreground">No pairs listed in this panel; the server decides the final set.</p>
+      ) : (
+        <ul className="space-y-1">
+          {shown.map((line) => (
+            <li key={line} className="truncate" title={line}>
+              {line}
+            </li>
+          ))}
+        </ul>
+      )}
+      {lines.length > shown.length && (
+        <p className="mt-1.5 text-muted-foreground">…and {lines.length - shown.length} more</p>
+      )}
+    </div>
+  )
+}
+
 function SimilarityMeter({ value }: { value: number }) {
   const pct = Math.round(value * 100)
   const colour =
@@ -85,7 +115,7 @@ function SimilarityMeter({ value }: { value: number }) {
         : 'text-sky-400'
   return (
     <div className="flex flex-col items-center gap-0.5 w-12 shrink-0">
-      <span className={cn('text-[10px] font-bold tabular-nums', textTone)}>{pct}%</span>
+      <span className={cn('text-xs font-bold num', textTone)}>{pct}%</span>
       <div className="w-full h-1.5 rounded-full bg-muted/60 overflow-hidden">
         <div className={cn('h-full rounded-full transition-all', colour)} style={{ width: `${pct}%` }} />
       </div>
@@ -155,6 +185,7 @@ function AssignSuggestionRow({
           className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive shrink-0"
           onClick={onDismiss}
           title="Dismiss suggestion"
+          aria-label="Dismiss suggestion"
         >
           <X className="size-3" />
         </Button>
@@ -223,6 +254,7 @@ function MergeSuggestionRow({
           className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive shrink-0"
           onClick={onDismiss}
           title="Dismiss suggestion"
+          aria-label="Dismiss suggestion"
         >
           <X className="size-3" />
         </Button>
@@ -248,6 +280,7 @@ export function SuggestionsPanel({
   const [batchBusy, setBatchBusy] = useState(false)
   const [assignBatchBusy, setAssignBatchBusy] = useState(false)
   const [notification, setNotification] = useState<string | null>(null)
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null)
 
   const {
     data,
@@ -412,6 +445,7 @@ export function SuggestionsPanel({
             onClick={() => refetch()}
             disabled={isFetching}
             title="Re-scan vector space"
+            aria-label="Re-scan vector space"
           >
             <RefreshCw className={cn('size-3', isFetching && 'animate-spin')} />
           </Button>
@@ -421,11 +455,87 @@ export function SuggestionsPanel({
             className="h-7 w-7 p-0 text-muted-foreground"
             onClick={() => setCollapsed((c) => !c)}
             title={collapsed ? 'Expand' : 'Collapse'}
+            aria-label={collapsed ? 'Expand suggestions' : 'Collapse suggestions'}
+            aria-expanded={!collapsed}
           >
             {collapsed ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
           </Button>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={pendingConfirm !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingConfirm(null)
+        }}
+        destructive={pendingConfirm?.kind === 'merge' || pendingConfirm?.kind === 'batch-merge'}
+        title={
+          pendingConfirm?.kind === 'merge'
+            ? 'Merge these two identities?'
+            : pendingConfirm?.kind === 'assign'
+              ? 'Assign this capture to an enrolled profile?'
+              : pendingConfirm?.kind === 'batch-merge'
+                ? `Auto-merge ${highConfMergeCount} duplicate pair${highConfMergeCount !== 1 ? 's' : ''}?`
+                : `Auto-assign ${highConfAssignCount} cluster${highConfAssignCount !== 1 ? 's' : ''}?`
+        }
+        description={
+          pendingConfirm?.kind === 'merge'
+            ? `All sightings of ${pendingConfirm.item.drop.display_name} move to ${pendingConfirm.item.keep.display_name}. There is no undo on this screen.`
+            : pendingConfirm?.kind === 'assign'
+              ? `${pendingConfirm.item.subject.display_name} becomes a sighting of ${pendingConfirm.item.profile.name}. Check the faces match before confirming.`
+              : pendingConfirm?.kind === 'batch-merge'
+                ? 'The server merges every pair it rates high-confidence. There is no undo on this screen.'
+                : 'The server assigns every cluster it rates high-confidence to its closest enrolled profile.'
+        }
+        confirmLabel={
+          pendingConfirm?.kind === 'merge' || pendingConfirm?.kind === 'batch-merge' ? 'Merge' : 'Assign'
+        }
+        onConfirm={async () => {
+          if (!pendingConfirm) return
+          if (pendingConfirm.kind === 'merge') await handleMerge(pendingConfirm.item)
+          else if (pendingConfirm.kind === 'assign') await handleAssign(pendingConfirm.item)
+          else if (pendingConfirm.kind === 'batch-merge') await handleBatchMerge()
+          else await handleBatchAssign()
+        }}
+      >
+        {pendingConfirm?.kind === 'merge' && (
+          <div className="flex items-center justify-center gap-3 rounded-md border border-border/60 bg-muted/20 p-3">
+            <SubjectMiniCard entry={pendingConfirm.item.keep} />
+            <div className="flex flex-col items-center gap-1 text-xs text-muted-foreground">
+              <span>keep</span>
+              <GitMerge className="size-4 text-emerald-400" aria-hidden="true" />
+              <span className="tabular-nums">{Math.round(pendingConfirm.item.similarity * 100)}%</span>
+            </div>
+            <SubjectMiniCard entry={pendingConfirm.item.drop} />
+          </div>
+        )}
+        {pendingConfirm?.kind === 'assign' && (
+          <div className="flex items-center justify-center gap-3 rounded-md border border-border/60 bg-muted/20 p-3 text-xs">
+            <SubjectMiniCard entry={pendingConfirm.item.subject} />
+            <ArrowRight className="size-4 text-cyan-400" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="truncate font-semibold">{pendingConfirm.item.profile.name}</p>
+              <p className="text-muted-foreground tabular-nums">
+                {Math.round(pendingConfirm.item.similarity * 100)}% similarity
+              </p>
+            </div>
+          </div>
+        )}
+        {pendingConfirm?.kind === 'batch-merge' && (
+          <PairList
+            lines={mergeList
+              .filter((m) => m.action === 'merge')
+              .map((m) => `${m.drop.display_name} → ${m.keep.display_name} (${Math.round(m.similarity * 100)}%)`)}
+          />
+        )}
+        {pendingConfirm?.kind === 'batch-assign' && (
+          <PairList
+            lines={assignList
+              .filter((a) => a.confidence === 'high')
+              .map((a) => `${a.subject.display_name} → ${a.profile.name} (${Math.round(a.similarity * 100)}%)`)}
+          />
+        )}
+      </ConfirmDialog>
 
       {!collapsed && (
         <div className="p-3 space-y-2.5">
@@ -453,7 +563,7 @@ export function SuggestionsPanel({
               size="xs"
               className="w-full h-8 gap-1.5 bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-semibold"
               disabled={assignBatchBusy}
-              onClick={handleBatchAssign}
+              onClick={() => setPendingConfirm({ kind: 'batch-assign' })}
             >
               {assignBatchBusy ? <Loader2 className="size-3.5 animate-spin" /> : <UserCheck className="size-3.5" />}
               Auto-Assign {highConfAssignCount} High-Confidence Match{highConfAssignCount !== 1 ? 'es' : ''}
@@ -466,7 +576,7 @@ export function SuggestionsPanel({
               size="xs"
               className="w-full h-8 gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold"
               disabled={batchBusy}
-              onClick={handleBatchMerge}
+              onClick={() => setPendingConfirm({ kind: 'batch-merge' })}
             >
               {batchBusy ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
               Auto-Merge {highConfMergeCount} High-Confidence Duplicate{highConfMergeCount !== 1 ? 's' : ''}
@@ -502,7 +612,7 @@ export function SuggestionsPanel({
           </div>
 
           {notification && (
-            <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-400">
+            <div role="status" className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-400">
               {notification}
             </div>
           )}
@@ -516,7 +626,7 @@ export function SuggestionsPanel({
                   compact={compact}
                   busy={busyKey === item.id}
                   canEdit={canEdit}
-                  onAssign={() => handleAssign(item)}
+                  onAssign={() => setPendingConfirm({ kind: 'assign', item })}
                   onDismiss={() => handleDismiss(item.id)}
                 />
               ))}
@@ -528,7 +638,7 @@ export function SuggestionsPanel({
                   compact={compact}
                   busy={busyKey === item.id}
                   canEdit={canEdit}
-                  onMerge={() => handleMerge(item)}
+                  onMerge={() => setPendingConfirm({ kind: 'merge', item })}
                   onDismiss={() => handleDismiss(item.id)}
                 />
               ))}

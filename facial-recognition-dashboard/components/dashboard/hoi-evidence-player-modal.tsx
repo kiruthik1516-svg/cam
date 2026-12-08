@@ -55,9 +55,11 @@ export function HoiEvidencePlayerModal({
   const [isMuted, setIsMuted] = useState(true);
   const [activeView, setActiveView] = useState<'video' | 'snapshot'>('video');
   const [copied, setCopied] = useState(false);
+  const [videoError, setVideoError] = useState(false);
 
   useEffect(() => {
     if (open && incident) {
+      setVideoError(false);
       setIsPlaying(false);
       setCurrentTime(0);
       setDuration(incident.duration_sec || 0);
@@ -185,6 +187,7 @@ Clip: ${incident.clip_filename}`;
             <div className="absolute top-3 left-3 z-20 flex items-center gap-1.5 bg-background/80 backdrop-blur-md border border-border/60 rounded-lg p-1 shadow-lg">
               <button
                 type="button"
+                aria-pressed={activeView === 'video'}
                 onClick={() => setActiveView('video')}
                 className={cn(
                   'flex items-center gap-1.5 px-3 py-1 rounded text-xs font-mono font-medium transition-colors',
@@ -199,6 +202,7 @@ Clip: ${incident.clip_filename}`;
               {snapshotUrl && (
                 <button
                   type="button"
+                  aria-pressed={activeView === 'snapshot'}
                   onClick={() => {
                     setActiveView('snapshot');
                     if (videoRef.current) {
@@ -221,7 +225,7 @@ Clip: ${incident.clip_filename}`;
 
             {/* Media Canvas */}
             <div className="relative flex-1 flex items-center justify-center min-h-[420px] bg-black">
-              {activeView === 'video' ? (
+              {activeView === 'video' && (
                 <video
                   ref={videoRef}
                   src={videoUrl}
@@ -229,6 +233,10 @@ Clip: ${incident.clip_filename}`;
                   playsInline
                   muted={isMuted}
                   preload="metadata"
+                  onError={() => {
+                    setVideoError(true);
+                    setIsPlaying(false);
+                  }}
                   onPlay={() => setIsPlaying(true)}
                   onPause={() => setIsPlaying(false)}
                   onTimeUpdate={() => {
@@ -243,7 +251,31 @@ Clip: ${incident.clip_filename}`;
                   }}
                   className="w-full h-full max-h-[520px] object-contain"
                 />
-              ) : (
+              )}
+              {activeView === 'video' && videoError && (
+                <div
+                  role="alert"
+                  className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/90 p-6 text-center"
+                >
+                  <p className="text-sm font-semibold text-destructive">Clip could not be loaded</p>
+                  <p className="max-w-sm text-xs text-muted-foreground">
+                    The video file is missing, still being written, or the stream failed. The incident record
+                    and snapshot are unaffected.
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setVideoError(false);
+                      videoRef.current?.load();
+                    }}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              )}
+              {activeView !== 'video' && (
                 <div className="relative w-full h-full flex items-center justify-center p-2">
                   <img
                     src={snapshotUrl}
@@ -288,7 +320,8 @@ Clip: ${incident.clip_filename}`;
                       variant="ghost"
                       onClick={togglePlay}
                       className="size-8 p-0 text-foreground hover:bg-muted/60"
-                      title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+                      title={isPlaying ? 'Pause' : 'Play'}
+                      aria-label={isPlaying ? 'Pause' : 'Play'}
                     >
                       {isPlaying ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}
                     </Button>
@@ -299,6 +332,7 @@ Clip: ${incident.clip_filename}`;
                       onClick={() => handleSeek(-5)}
                       className="size-8 p-0 text-muted-foreground hover:text-foreground hover:bg-muted/60"
                       title="Seek Backward 5s"
+                      aria-label="Seek backward 5 seconds"
                     >
                       <RotateCcw className="size-3.5" />
                     </Button>
@@ -309,6 +343,7 @@ Clip: ${incident.clip_filename}`;
                       onClick={() => handleSeek(5)}
                       className="size-8 p-0 text-muted-foreground hover:text-foreground hover:bg-muted/60"
                       title="Seek Forward 5s"
+                      aria-label="Seek forward 5 seconds"
                     >
                       <RotateCw className="size-3.5" />
                     </Button>

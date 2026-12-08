@@ -1,9 +1,8 @@
 'use client'
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  acknowledgeAlert,
   fetchAlerts,
   fetchFaceLogs,
   fetchCameraEpisodes,
@@ -28,10 +27,12 @@ import {
 import {
   ConfidenceMeter,
   FaceTile,
+  FeedErrorNotice,
   RoleBadge,
   SectionHeading,
   StatusBadge,
 } from '@/components/dashboard/shared'
+import { useAcknowledgeAlert } from '@/lib/use-acknowledge-alert'
 import { formatTime, formatDateTime, statusLabel, toIstIsoString } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { Alert, DetectionStatus, CameraEpisode } from '@/lib/types'
@@ -154,43 +155,21 @@ function AlertCard({
 
 function AlertSidebar() {
   const { mode, selectedBatchId } = useDashboardMode()
-  const queryClient = useQueryClient()
-  const { data: alerts = [] } = useQuery({
+  const {
+    data: alerts,
+    isLoading,
+    isError,
+    isFetching,
+    refetch,
+  } = useQuery({
     queryKey: ['alerts', mode, selectedBatchId],
     queryFn: () => fetchAlerts(50, mode, selectedBatchId ?? undefined),
     refetchInterval: mode === 'live' ? 3000 : false,
   })
-  const [ackedLocal, setAckedLocal] = useState<string[]>([])
+  const ackMutation = useAcknowledgeAlert()
 
-  const ackMutation = useMutation({
-    mutationFn: ({ id, ack }: { id: string; ack: boolean }) => acknowledgeAlert(id, ack),
-    onMutate: async ({ id, ack }) => {
-      await queryClient.cancelQueries({ queryKey: ['alerts'] })
-      const prev = queryClient.getQueryData<Alert[]>(['alerts']) ?? []
-      queryClient.setQueryData<Alert[]>(
-        ['alerts'],
-        prev.map((a) => (a.id === id ? { ...a, acknowledged: ack } : a)),
-      )
-      return { prev }
-    },
-    onError: (_err, _vars, ctx) => {
-      if (ctx?.prev) queryClient.setQueryData(['alerts'], ctx.prev)
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ['alerts'] })
-    },
-  })
-
-  const handleAck = (id: string) => {
-    setAckedLocal((prev) => (prev.includes(id) ? prev : [...prev, id]))
-    ackMutation.mutate({ id, ack: true })
-  }
-
-  const merged = alerts.map((a) => ({
-    ...a,
-    acknowledged: a.acknowledged || ackedLocal.includes(a.id),
-  }))
-  const activeCount = merged.filter((a) => !a.acknowledged).length
+  const list = alerts ?? []
+  const activeCount = list.filter((a) => !a.acknowledged).length
 
   return (
     <Card className="h-full gap-0 py-0">
@@ -198,18 +177,46 @@ function AlertSidebar() {
         <SectionHeading
           icon={BellRing}
           title="Priority Alerts"
-          count={activeCount}
+          count={isError && !alerts ? undefined : activeCount}
           description="Watchlist & blacklist hits requiring review"
         />
       </CardHeader>
       <CardContent className="flex max-h-[720px] flex-col gap-2.5 overflow-y-auto p-3">
-        {merged.map((alert) => (
-          <AlertCard
-            key={alert.id}
-            alert={alert}
-            onAck={handleAck}
+        {ackMutation.isError && (
+          <FeedErrorNotice
+            title="Acknowledge failed"
+            description="The alert is still unacknowledged. Try again."
           />
-        ))}
+        )}
+        {isError && (
+          <FeedErrorNotice
+            title={alerts ? 'Alert feed not updating' : 'Alert feed unavailable'}
+            description={
+              alerts
+                ? 'Showing the last known alerts. New alerts may be missing.'
+                : 'Alerts could not be loaded. Do not assume there are none.'
+            }
+            onRetry={() => refetch()}
+            retrying={isFetching}
+          />
+        )}
+        {isLoading ? (
+          <p role="status" className="py-8 text-center font-mono text-xs text-muted-foreground">
+            Loading alerts…
+          </p>
+        ) : !isError && list.length === 0 ? (
+          <p role="status" className="py-8 text-center text-xs text-muted-foreground">
+            No alerts in this view.
+          </p>
+        ) : (
+          list.map((alert) => (
+            <AlertCard
+              key={alert.id}
+              alert={alert}
+              onAck={(id) => ackMutation.mutate(id)}
+            />
+          ))
+        )}
       </CardContent>
     </Card>
   )
@@ -1337,6 +1344,7 @@ function PresenceEventTrail() {
             variant="outline"
             disabled={current === 0}
             onClick={() => setPage((p) => Math.max(0, p - 1))}
+            aria-label="Previous page"
           >
             <ChevronLeft />
           </Button>
@@ -1345,6 +1353,7 @@ function PresenceEventTrail() {
             variant="outline"
             disabled={current >= pageCount - 1}
             onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+            aria-label="Next page"
           >
             <ChevronRight />
           </Button>
@@ -1663,6 +1672,7 @@ function FocusedCameraView({
               size="icon-sm"
               onClick={() => onSelectCamera(prevCamera.id)}
               title={`Previous Camera: ${prevCamera.name} (←)`}
+              aria-label={`Previous camera: ${prevCamera.name}`}
               className="h-7 w-7 text-muted-foreground hover:text-foreground"
             >
               <ChevronLeft className="size-4" />
@@ -1676,6 +1686,7 @@ function FocusedCameraView({
               size="icon-sm"
               onClick={() => onSelectCamera(nextCamera.id)}
               title={`Next Camera: ${nextCamera.name} (→)`}
+              aria-label={`Next camera: ${nextCamera.name}`}
               className="h-7 w-7 text-muted-foreground hover:text-foreground"
             >
               <ChevronRight className="size-4" />
@@ -1723,6 +1734,7 @@ function FocusedCameraView({
             onClick={handleZoomOut}
             disabled={zoom <= 1.0}
             title="Zoom Out (-)"
+            aria-label="Zoom out"
             className="h-8 w-8"
           >
             <Minus className="size-3.5" />
@@ -1734,6 +1746,7 @@ function FocusedCameraView({
             onClick={handleZoomIn}
             disabled={zoom >= 8.0}
             title="Zoom In (+)"
+            aria-label="Zoom in"
             className="h-8 w-8"
           >
             <Plus className="size-3.5" />
@@ -2008,18 +2021,22 @@ function GridCameraView({
     return () => ro.disconnect()
   }, [])
 
+  // `cameras` includes offline ones. Only live feeds get grid slots; offline ones (switched off in Settings) are only counted in the header.
+  const liveCameras = useMemo(() => cameras.filter((c) => c.status !== 'offline'), [cameras])
+  const liveCount = liveCameras.length
+
   const { cols, rows } = useMemo(
-    () => calculateOptimalGrid(containerSize.width, containerSize.height, cameras.length),
-    [containerSize.width, containerSize.height, cameras.length],
+    () => calculateOptimalGrid(containerSize.width, containerSize.height, Math.max(1, liveCameras.length)),
+    [containerSize.width, containerSize.height, liveCameras.length],
   )
 
   const totalFps = useMemo(
-    () => cameras.reduce((sum, c) => sum + (c.fps || 0), 0),
-    [cameras],
+    () => liveCameras.reduce((sum, c) => sum + (c.fps || 0), 0),
+    [liveCameras],
   )
 
   return (
-    <div className="flex flex-col h-full w-full bg-black overflow-hidden select-none">
+    <div className="flex flex-col h-full w-full bg-black overflow-hidden">
       {/* Top DVR Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/80 bg-background/95 px-3 py-1.5 backdrop-blur-md shrink-0">
         <div className="flex items-center gap-3">
@@ -2030,7 +2047,7 @@ function GridCameraView({
             </span>
           </div>
           <span className="rounded-md border border-border/80 bg-muted/60 px-2 py-0.5 font-mono text-[10px] text-muted-foreground font-semibold">
-            {cameras.length}{totalCameraCount !== undefined ? `/${totalCameraCount}` : ''} Feeds ON
+            {liveCount}{totalCameraCount !== undefined ? `/${totalCameraCount}` : ''} Feeds ON
           </span>
           <span
             className={cn(
@@ -2067,7 +2084,7 @@ function GridCameraView({
               title="Turn cameras ON/OFF or open camera settings"
             >
               <Power className="size-3.5 text-emerald-400" />
-              <span>Cameras ({cameras.length}/{totalCameraCount ?? cameras.length})</span>
+              <span>Cameras ({liveCount}/{totalCameraCount ?? cameras.length})</span>
             </Button>
           )}
 
@@ -2138,13 +2155,13 @@ function GridCameraView({
       {/* Grid of Cameras: 100% dynamic, zero empty space */}
       <div
         ref={gridRef}
-        className="flex-1 w-full h-full grid gap-1 p-1 bg-black overflow-hidden"
+        className="flex-1 w-full h-full grid gap-1 p-1 bg-black overflow-hidden select-none"
         style={{
           gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
           gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
         }}
       >
-        {cameras.map((camera, idx) => (
+        {liveCameras.map((camera) => (
           <div
             key={camera.id}
             onClick={() => onFocusCamera(camera.id)}
@@ -2293,6 +2310,10 @@ function CctvDvrStation({
     [streamableCameras],
   )
 
+  // The grid shows every configured camera so offline ones stay visible as blind spots.
+  // Focus view and the empty-state logic still use onlineCameras only.
+  const wallCameras = streamableCameras
+
   const [focusedCameraId, setFocusedCameraId] = useState<string | null>(null)
   const [fitMode, setFitMode] = useState<'cover' | 'contain'>('cover')
   const [showAlertsSidebar, setShowAlertsSidebar] = useState(true)
@@ -2419,7 +2440,7 @@ function CctvDvrStation({
           />
         ) : (
           <GridCameraView
-            cameras={onlineCameras}
+            cameras={wallCameras}
             onFocusCamera={(id) => setFocusedCameraId(id)}
             fitMode={fitMode}
             onToggleFitMode={() => setFitMode((m) => (m === 'cover' ? 'contain' : 'cover'))}

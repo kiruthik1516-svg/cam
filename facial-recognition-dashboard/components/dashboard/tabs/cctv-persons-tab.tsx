@@ -1136,6 +1136,7 @@ export function CctvPersonsTab({
                             variant="ghost"
                             className="size-7 text-emerald-400 hover:bg-emerald-500/15"
                             title="Edit name or assign to enrolled profile"
+                            aria-label={`Edit name or assign ${p.name} to an enrolled profile`}
                             onClick={() => {
                               setRenameTargetPerson(p)
                               setCustomNameInput(p.name)
@@ -1149,6 +1150,7 @@ export function CctvPersonsTab({
                             variant="ghost"
                             className="size-7 text-violet-400 hover:bg-violet-500/15"
                             title="Merge this person into another identity"
+                            aria-label={`Merge ${p.name} into another identity`}
                             onClick={() => handleOpenMergeSingle(p)}
                           >
                             <GitMerge className="size-3.5" />
@@ -1160,6 +1162,7 @@ export function CctvPersonsTab({
                               variant="ghost"
                               className="size-7 text-info hover:bg-info/15"
                               title="Trace Space-Time Trajectory"
+                              aria-label={`Trace trajectory of ${p.name}`}
                               onClick={() => onNavigateToForensic(p.name)}
                             >
                               <Route className="size-3.5" />
@@ -1172,6 +1175,7 @@ export function CctvPersonsTab({
                             className="size-7 text-primary hover:bg-primary/15"
                             onClick={() => setSelectedEventId(best.id)}
                             title="View AI Lineage Graph"
+                            aria-label={`View AI lineage graph for ${p.name}`}
                           >
                             <Workflow className="size-3.5" />
                           </Button>

@@ -18,7 +18,6 @@ export const metadata: Metadata = {
   title: 'SENTINEL · Facial Recognition Operations Console',
   description:
     'Remote surveillance and facial recognition admin dashboard for security operators: event trails, forensic search, vector management, analytics and system health.',
-  generator: 'v0.app',
 }
 
 export const viewport: Viewport = {

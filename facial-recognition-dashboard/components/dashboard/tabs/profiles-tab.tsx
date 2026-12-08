@@ -28,6 +28,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import {
   Dialog,
   DialogContent,
@@ -357,6 +358,7 @@ function DedupPanel({ mode }: { mode: string }) {
     queryFn: () => fetchDuplicates(),
   })
   const [merged, setMerged] = useState<string[]>([])
+  const [pendingMerge, setPendingMerge] = useState<(typeof dupes)[number] | null>(null)
   const mergeProfilesMutation = useMutation({
     mutationFn: ({ aId, bId, dupeId }: { aId: string; bId: string; dupeId: string }) =>
       mergeProfiles(aId, bId, aId).then(() => dupeId),
@@ -372,6 +374,55 @@ function DedupPanel({ mode }: { mode: string }) {
   return (
     <div className="flex flex-col gap-4">
       <SuggestionsPanel mode={mode} compact />
+
+      <ConfirmDialog
+        open={pendingMerge !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingMerge(null)
+        }}
+        destructive
+        title="Merge these enrolled profiles?"
+        description={
+          pendingMerge
+            ? `${pendingMerge.profileB.name} is merged into ${pendingMerge.profileA.name}, which is kept. There is no undo on this screen.`
+            : undefined
+        }
+        confirmLabel="Merge profiles"
+        onConfirm={async () => {
+          if (!pendingMerge) return
+          try {
+            await mergeProfilesMutation.mutateAsync({
+              aId: pendingMerge.profileA.id,
+              bId: pendingMerge.profileB.id,
+              dupeId: pendingMerge.id,
+            })
+          } catch {
+            // onError already reported it; keep this dialog open so the merge doesn't look done.
+            throw new Error('merge failed')
+          }
+        }}
+      >
+        {pendingMerge && (
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-md border border-border/60 bg-muted/20 p-3 text-xs">
+            <div className="min-w-0">
+              <p className="text-[10px] uppercase tracking-wide text-emerald-400">Kept</p>
+              <p className="truncate font-semibold">{pendingMerge.profileA.name}</p>
+            </div>
+            <div className="text-center text-muted-foreground">
+              <GitMerge className="mx-auto size-4" aria-hidden="true" />
+              <span className="num">{(pendingMerge.cosineSimilarity * 100).toFixed(1)}%</span>
+            </div>
+            <div className="min-w-0 text-right">
+              <p className="text-[10px] uppercase tracking-wide text-destructive">Merged away</p>
+              <p className="truncate font-semibold">{pendingMerge.profileB.name}</p>
+            </div>
+            <p className="col-span-3 border-t border-border/50 pt-2 text-muted-foreground">
+              <span className="num">{pendingMerge.sharedSightings}</span> shared sightings. Compare the faces in the
+              Profiles list before confirming; similarity alone is not proof of identity.
+            </p>
+          </div>
+        )}
+      </ConfirmDialog>
 
       <Card className="gap-0 py-0">
         <CardHeader className="border-b border-border py-3">
@@ -424,7 +475,7 @@ function DedupPanel({ mode }: { mode: string }) {
                   className="mt-2.5 w-full"
                   disabled={isMerged || !canEdit || mergeProfilesMutation.isPending}
                   title={!canEdit ? 'Requires Operator or Admin role' : undefined}
-                  onClick={() => mergeProfilesMutation.mutate({ aId: d.profileA.id, bId: d.profileB.id, dupeId: d.id })}
+                  onClick={() => setPendingMerge(d)}
                 >
                   <GitMerge /> {isMerged ? 'Profiles merged' : 'Merge Profiles'}
                 </Button>
@@ -588,6 +639,14 @@ function UnregisteredVectorsPanel({ profiles }: { profiles: Profile[] }) {
   const [regRole, setRegRole] = useState<ProfileRole>('visitor')
   const [regDept, setRegDept] = useState('')
   const [assignProfileId, setAssignProfileId] = useState('')
+  // One confirmation for every identity-changing action in this panel (merge / bulk assign).
+  const [confirmOp, setConfirmOp] = useState<{
+    title: string
+    description: string
+    label: string
+    destructive: boolean
+    run: () => void | Promise<void>
+  } | null>(null)
 
   const openActionModal = (subject: UnregisteredSubject, mode: 'register' | 'assign' = 'register') => {
     setSelectedSubject(subject)
@@ -677,6 +736,19 @@ function UnregisteredVectorsPanel({ profiles }: { profiles: Profile[] }) {
 
   return (
     <Card className="gap-0 py-0">
+      <ConfirmDialog
+        open={confirmOp !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmOp(null)
+        }}
+        title={confirmOp?.title ?? ''}
+        description={confirmOp?.description}
+        confirmLabel={confirmOp?.label}
+        destructive={confirmOp?.destructive}
+        onConfirm={async () => {
+          await confirmOp?.run()
+        }}
+      />
       <CardHeader className="border-b border-border py-3 space-y-3">
         <SectionHeading
           icon={ScanFace}
@@ -808,7 +880,21 @@ function UnregisteredVectorsPanel({ profiles }: { profiles: Profile[] }) {
                   <option key={p.id} value={p.id}>{p.name} ({p.role})</option>
                 ))}
               </select>
-              <Button size="xs" variant="secondary" onClick={handleBulkAssign}>
+              <Button
+                size="xs"
+                variant="secondary"
+                onClick={() => {
+                  const target = profiles.find((p) => p.id === (bulkAssignProfileId || profiles[0]?.id))
+                  setConfirmOp({
+                    title: `Assign ${selectedIds.length} cluster${selectedIds.length !== 1 ? 's' : ''} to ${target?.name ?? 'this profile'}?`,
+                    description:
+                      'Every selected cluster becomes sightings of this enrolled profile. Check that they are all the same person.',
+                    label: 'Assign',
+                    destructive: false,
+                    run: handleBulkAssign,
+                  })
+                }}
+              >
                 <UsersRound className="size-3 mr-1" /> Assign Selected
               </Button>
               {selectedIds.length >= 2 && (
@@ -821,7 +907,14 @@ function UnregisteredVectorsPanel({ profiles }: { profiles: Profile[] }) {
                     chosen.sort((a, b) => b.captureCount - a.captureCount)
                     const targetId = chosen[0]?.id ?? selectedIds[0]
                     const sourceIds = selectedIds.filter((id) => id !== targetId)
-                    bulkMergeMutation.mutate({ targetId, sourceIds })
+                    const targetName = chosen[0]?.displayName ?? targetId
+                    setConfirmOp({
+                      title: `Merge ${selectedIds.length} clusters into ${targetName}?`,
+                      description: `${targetName} (most captures) is kept; ${sourceIds.length} other cluster${sourceIds.length !== 1 ? 's are' : ' is'} merged into it. There is no undo on this screen.`,
+                      label: 'Merge',
+                      destructive: true,
+                      run: () => bulkMergeMutation.mutateAsync({ targetId, sourceIds }),
+                    })
                   }}
                 >
                   <GitMerge className="size-3 mr-1" /> Merge ({selectedIds.length})
@@ -979,7 +1072,17 @@ function UnregisteredVectorsPanel({ profiles }: { profiles: Profile[] }) {
                         variant="outline"
                         className="h-6 shrink-0 border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
                         disabled={mergeMutation.isPending}
-                        onClick={() => mergeMutation.mutate({ id: suggestion.keepId, sourceId: suggestion.dropId })}
+                        onClick={() => {
+                          const keepName = suggestion.keepId === subject.id ? subject.displayName : suggestion.otherName
+                          const dropName = suggestion.keepId === subject.id ? suggestion.otherName : subject.displayName
+                          setConfirmOp({
+                            title: `Merge ${dropName} into ${keepName}?`,
+                            description: `Suggested at ${Math.round(suggestion.similarity * 100)}% similarity. ${keepName} is kept. There is no undo on this screen.`,
+                            label: 'Merge',
+                            destructive: true,
+                            run: () => mergeMutation.mutateAsync({ id: suggestion.keepId, sourceId: suggestion.dropId }),
+                          })
+                        }}
                       >
                         <GitMerge className="size-3 mr-1" /> Merge Now
                       </Button>
@@ -1011,8 +1114,16 @@ function UnregisteredVectorsPanel({ profiles }: { profiles: Profile[] }) {
                       className="h-6 rounded-md border border-border bg-background px-2 text-xs text-muted-foreground hover:text-foreground"
                       defaultValue=""
                       onChange={(event) => {
-                        if (event.target.value) {
-                          mergeMutation.mutate({ id: subject.id, sourceId: event.target.value })
+                        const sourceId = event.target.value
+                        if (sourceId) {
+                          const sourceName = subjects.find((s) => s.id === sourceId)?.displayName ?? sourceId
+                          setConfirmOp({
+                            title: `Merge ${sourceName} into ${subject.displayName}?`,
+                            description: `${subject.displayName} is kept. There is no undo on this screen.`,
+                            label: 'Merge',
+                            destructive: true,
+                            run: () => mergeMutation.mutateAsync({ id: subject.id, sourceId }),
+                          })
                           event.target.value = ''
                         }
                       }}

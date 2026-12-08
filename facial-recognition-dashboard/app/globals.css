@@ -130,3 +130,27 @@
   }
 }
 
+/* Tabular, zero-slashed numerals for anything that updates or is compared (KPIs, scores, timestamps). */
+@utility num {
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+
+/*
+  Reduced motion: stop decorative looping motion (pulse/ping) and entrance animations.
+  animate-spin is left alone on purpose: a frozen loading spinner reads as a hung UI.
+*/
+@media (prefers-reduced-motion: reduce) {
+  .animate-pulse,
+  .animate-ping {
+    animation: none !important;
+  }
+  .animate-in,
+  .animate-out {
+    animation-duration: 1ms !important;
+  }
+  .transition-all,
+  .transition-transform {
+    transition-duration: 1ms !important;
+  }
+}
+

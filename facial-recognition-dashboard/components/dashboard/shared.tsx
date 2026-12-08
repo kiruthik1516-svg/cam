@@ -1,8 +1,56 @@
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { initials, roleLabel, statusLabel, toneGradient } from '@/lib/format'
 import type { DetectionStatus, ProfileRole } from '@/lib/types'
-import { Scan } from 'lucide-react'
+import { Scan, TriangleAlert, RefreshCw } from 'lucide-react'
+
+/**
+ * Shown when a live feed (alerts, detections…) could not be loaded or refreshed.
+ * Never let a failed fetch fall through to an "all clear" empty state.
+ */
+export function FeedErrorNotice({
+  title,
+  description,
+  onRetry,
+  retrying,
+  className,
+}: {
+  title: string
+  description?: string
+  onRetry?: () => void
+  retrying?: boolean
+  className?: string
+}) {
+  return (
+    <div
+      role="alert"
+      className={cn(
+        'flex items-start gap-2.5 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-destructive',
+        className,
+      )}
+    >
+      <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        <p className="text-xs font-semibold">{title}</p>
+        {description ? <p className="mt-0.5 text-xs text-foreground/80">{description}</p> : null}
+      </div>
+      {onRetry ? (
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          className="shrink-0"
+          onClick={onRetry}
+          disabled={retrying}
+        >
+          <RefreshCw className={cn('size-3', retrying && 'animate-spin')} aria-hidden="true" />
+          Retry
+        </Button>
+      ) : null}
+    </div>
+  )
+}
 
 /**
  * Synthetic "face crop" tile. Rather than rendering real biometric imagery,
@@ -46,13 +94,13 @@ export function FaceTile({
         flagged && 'ring-2 ring-destructive/70',
         className,
       )}
-      aria-hidden
+      aria-hidden={imageSrc ? undefined : true}
     >
       {imageSrc ? (
         <img
           src={imageSrc}
           alt={label || 'Face crop'}
-          className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
+          className="h-full w-full object-cover"
           loading="lazy"
         />
       ) : (
@@ -131,8 +179,15 @@ export function ConfidenceMeter({ value, className }: { value: number; className
     value >= 85 ? 'bg-success' : value >= 60 ? 'bg-warning' : 'bg-destructive'
   return (
     <div className="flex items-center gap-2">
-      <div className={cn('h-1.5 w-16 overflow-hidden rounded-full bg-muted', className)}>
-        <div className={cn('h-full rounded-full', tone)} style={{ width: `${value}%` }} />
+      <div
+        role="meter"
+        aria-label="Confidence"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(value)}
+        className={cn('h-1.5 w-16 overflow-hidden rounded-full bg-muted', className)}
+      >
+        <div className={cn('h-full rounded-full', tone)} style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
       </div>
       <span className="font-mono text-xs tabular-nums text-muted-foreground">
         {value.toFixed(1)}%

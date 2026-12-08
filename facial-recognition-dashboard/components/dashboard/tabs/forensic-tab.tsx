@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { FaceTile } from '@/components/dashboard/shared'
-import { formatTime, toLocalInput } from '@/lib/format'
+import { formatTime, parseDateSafe, toLocalInput } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { ForensicMatch, Gender } from '@/lib/types'
 import {
@@ -81,7 +81,7 @@ function Dropzone({
       }}
       className={cn(
         'group relative flex flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed border-border bg-card/20 p-6 text-center transition-all duration-300 hover:border-info/50 hover:bg-card/40 cursor-pointer',
-        dragging && 'border-info bg-info/5 scale-[1.02]',
+        dragging && 'border-info bg-info/10',
       )}
       onClick={() => { if (!preview) inputRef.current?.click() }}
     >
@@ -133,12 +133,26 @@ function Chip({ active, onClick, children, className }: { active: boolean, onCli
   )
 }
 
+/**
+ * Value for a datetime-local input, in IST (the app's single display zone).
+ * Uses parseDateSafe so naive backend timestamps are read as IST, and toLocalInput so
+ * the output is IST regardless of the operator workstation's own timezone. (This used
+ * to format in the browser's local zone, which disagreed with getRangeDates/toLocalInput.)
+ */
+/**
+ * Parse a backend timestamp or a datetime-local value ("YYYY-MM-DDTHH:mm") as IST when it has
+ * no explicit offset. Falls back to the native parser so it never returns an invalid-by-omission value.
+ */
+function parseIst(value: string): Date {
+  const withSeconds = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}$/.test(value.trim()) ? `${value.trim()}:00` : value
+  return parseDateSafe(withSeconds) ?? new Date(value)
+}
+
 function toLocalDatetimeString(isoOrDate: string | Date | undefined): string {
   if (!isoOrDate) return ''
-  const d = new Date(isoOrDate)
+  const d = isoOrDate instanceof Date ? isoOrDate : parseIst(isoOrDate)
   if (isNaN(d.getTime())) return ''
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return toLocalInput(d)
 }
 
 function getRangeDates(range: string) {
@@ -337,8 +351,8 @@ export function ForensicTab() {
     // If time is not locked, auto-sync to this vector's recorded time window!
     if (!isTimeLocked) {
       if (v.firstSeen && v.lastSeen) {
-        const start = new Date(v.firstSeen)
-        const end = new Date(v.lastSeen)
+        const start = parseIst(v.firstSeen)
+        const end = parseIst(v.lastSeen)
         const fromDate = new Date(start.getTime() - 5 * 60 * 1000)
         const toDate = new Date(end.getTime() + 5 * 60 * 1000)
         setDateFrom(toLocalDatetimeString(fromDate))
@@ -356,7 +370,7 @@ export function ForensicTab() {
   }
 
   const applyTimePreset = (preset: 'clip' | '15m' | '1h' | '24h') => {
-    const curFrom = dateFrom ? new Date(dateFrom) : new Date()
+    const curFrom = dateFrom ? parseIst(dateFrom) : new Date()
 
     if (preset === 'clip') {
       const batch = importBatches.find(b => b.id === selectedBatchId) || importBatches[0]
@@ -373,7 +387,7 @@ export function ForensicTab() {
         return
       }
     } else if (preset === '15m') {
-      const center = selectedClipVector?.firstSeen ? new Date(selectedClipVector.firstSeen) : curFrom
+      const center = selectedClipVector?.firstSeen ? parseIst(selectedClipVector.firstSeen) : curFrom
       const f = new Date(center.getTime() - 15 * 60 * 1000)
       const t = new Date(center.getTime() + 15 * 60 * 1000)
       setDateFrom(toLocalDatetimeString(f))
@@ -381,7 +395,7 @@ export function ForensicTab() {
       setTimeRange('custom')
       return
     } else if (preset === '1h') {
-      const center = selectedClipVector?.firstSeen ? new Date(selectedClipVector.firstSeen) : curFrom
+      const center = selectedClipVector?.firstSeen ? parseIst(selectedClipVector.firstSeen) : curFrom
       const f = new Date(center.getTime() - 60 * 60 * 1000)
       const t = new Date(center.getTime() + 60 * 60 * 1000)
       setDateFrom(toLocalDatetimeString(f))
@@ -718,8 +732,8 @@ export function ForensicTab() {
                         type="button"
                         onClick={() => {
                           if (selectedClipVector.firstSeen && selectedClipVector.lastSeen) {
-                            const start = new Date(selectedClipVector.firstSeen)
-                            const end = new Date(selectedClipVector.lastSeen)
+                            const start = parseIst(selectedClipVector.firstSeen)
+                            const end = parseIst(selectedClipVector.lastSeen)
                             const fromDate = new Date(start.getTime() - 5 * 60 * 1000)
                             const toDate = new Date(end.getTime() + 5 * 60 * 1000)
                             setDateFrom(toLocalDatetimeString(fromDate))

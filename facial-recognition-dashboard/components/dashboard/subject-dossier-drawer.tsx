@@ -123,7 +123,7 @@ export function SubjectDossierDrawer({
                 Enroll Profile
               </Button>
             )}
-            <Button variant="ghost" size="icon" className="size-8" onClick={onClose}>
+            <Button variant="ghost" size="icon" className="size-8" onClick={onClose} aria-label="Close subject dossier">
               <X className="size-4" />
             </Button>
           </div>
