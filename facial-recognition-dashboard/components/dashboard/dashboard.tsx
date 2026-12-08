@@ -20,10 +20,9 @@ import { HazardShieldTab } from './tabs/hazard-shield-tab'
 import { LiveAlertsAndDetectionsTab } from './tabs/alerts-and-detections-tab'
 import { VisionLayersTab } from './tabs/vision-layers-tab'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
-import { useQuery } from '@tanstack/react-query'
-import { adaptFaceLog, fetchAlerts } from '@/lib/api'
+import { adaptFaceLog } from '@/lib/api'
 import { RealtimeProvider, useRealtimeAlerts } from '@/lib/realtime/realtime-provider'
-import { useRealtimeInterval } from '@/lib/realtime/use-realtime-interval'
+import { FullscreenAlertStrip } from './fullscreen-alert-strip'
 import {
   DashboardModeProvider,
   useDashboardMode,
@@ -46,65 +45,8 @@ import {
   Package,
   BellRing,
   BrainCircuit,
-  TriangleAlert,
 } from 'lucide-react'
 import { ExportReportModal } from './export-report-modal'
-
-/**
- * Fullscreen CCTV mode removes the top nav and the alert sidebar, so alerts would
- * have nowhere to appear. This compact strip stays visible there: it only renders
- * when there are unacknowledged alerts, or when the alert feed itself is failing
- * (a dead feed must not look the same as "no alerts").
- */
-function FullscreenAlertStrip({ onExit }: { onExit: () => void }) {
-  const { mode, selectedBatchId } = useDashboardMode()
-  const alertsPollMs = useRealtimeInterval(3000, mode === 'live')
-  const { data, isError } = useQuery({
-    queryKey: ['alerts', mode, selectedBatchId],
-    queryFn: () => fetchAlerts(50, mode, selectedBatchId ?? undefined),
-    refetchInterval: alertsPollMs,
-  })
-
-  const unacked = (data ?? []).filter((a) => !a.acknowledged)
-  const critical = unacked.filter((a) => a.severity === 'critical')
-  const latest = critical[0] ?? unacked[0]
-
-  if (!isError && unacked.length === 0) return null
-
-  const urgent = isError || critical.length > 0
-  return (
-    <div
-      role={urgent ? 'alert' : 'status'}
-      className={cn(
-        'fixed left-1/2 top-1 z-[60] flex max-w-[min(92vw,640px)] -translate-x-1/2 items-center gap-2.5 rounded-md border px-3 py-1.5 text-xs shadow-lg',
-        urgent
-          ? 'border-destructive/60 bg-destructive/90 text-destructive-foreground'
-          : 'border-warning/50 bg-card text-foreground',
-      )}
-    >
-      <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
-      <span className="min-w-0 truncate font-semibold">
-        {isError
-          ? 'Alert feed unavailable'
-          : `${unacked.length} unacknowledged${critical.length ? ` · ${critical.length} critical` : ''}`}
-        {!isError && latest ? (
-          <span className="ml-2 font-normal opacity-90">
-            {latest.profileName || 'Unidentified target'} · {latest.cameraName || latest.cameraId}
-          </span>
-        ) : null}
-      </span>
-      <Button
-        type="button"
-        size="xs"
-        variant="outline"
-        className="shrink-0 border-current bg-transparent text-current hover:bg-white/15"
-        onClick={onExit}
-      >
-        Review
-      </Button>
-    </div>
-  )
-}
 
 interface TabDefinition {
   value: string
