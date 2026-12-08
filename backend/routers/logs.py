@@ -1,7 +1,7 @@
 
-from fastapi import APIRouter, Depends, Query, HTTPException
+from fastapi import APIRouter, Depends, Query, HTTPException, Response
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import or_
+from sqlalchemy import or_, func
 from typing import Optional, List, Dict
 import json
 
@@ -13,6 +13,8 @@ from config import to_ist_iso, ist_now
 from utils import snapshot_tone_for
 
 router = APIRouter(tags=['Logs & Alerts'])
+
+_ALERT_SEVERITIES = frozenset({"critical", "high", "medium"})
 
 
 # ==================== Detection/Log Endpoints ====================
@@ -347,36 +349,69 @@ def get_camera_episodes(
 
 @router.get("/api/alerts", response_model=list[AlertResponse])
 def get_alerts(
+    response: Response,
     limit: int = Query(50, le=500),
     camera_id: Optional[str] = Query(None, description="Filter by camera ID"),
     source: Optional[str] = Query(None, description="Filter by data source: 'live' or 'archive'"),
     batch_id: Optional[str] = Query(None, description="Filter by specific archive batch ID"),
+    severity: Optional[str] = Query(
+        None,
+        description="Comma-separated severities to include, e.g. 'critical,high' (case-insensitive).",
+    ),
+    acknowledged: Optional[bool] = Query(
+        None,
+        description="true = only acknowledged, false = only open (unacknowledged) alerts.",
+    ),
     db: Session = Depends(get_db)
 ):
-    """Get recent alerts."""
-    query = db.query(Alert).options(
-        joinedload(Alert.camera),
-        joinedload(Alert.profile),
-        joinedload(Alert.detection),
-    )
+    """Get recent alerts, newest first.
+
+    Filters apply before `limit`, so `severity=critical,high&acknowledged=false` returns the
+    newest OPEN critical/high alerts even when thousands of newer routine ones exist.
+    `X-Total-Count` is the number of alerts matching the filters (ignoring `limit`).
+    """
+    query = db.query(Alert)
     if camera_id:
         query = query.filter(Alert.camera_id == camera_id)
     if source:
         query = query.filter(Alert.source == source)
     if batch_id:
         query = query.filter(Alert.batch_id == batch_id)
+    if severity:
+        wanted = [s.strip().lower() for s in severity.split(",") if s.strip()]
+        unknown = [s for s in wanted if s not in _ALERT_SEVERITIES]
+        if unknown or not wanted:
+            raise HTTPException(
+                status_code=422,
+                detail=f"severity must be a comma-separated list of {sorted(_ALERT_SEVERITIES)}",
+            )
+        query = query.filter(func.lower(Alert.severity).in_(wanted))
+    if acknowledged is True:
+        query = query.filter(Alert.acknowledged.is_(True))
+    elif acknowledged is False:
+        # Legacy rows may have NULL; those are not acknowledged.
+        query = query.filter(or_(Alert.acknowledged.is_(False), Alert.acknowledged.is_(None)))
 
-    alerts = query.order_by(
+    response.headers["X-Total-Count"] = str(query.count())
+    response.headers["Access-Control-Expose-Headers"] = "X-Total-Count"
+
+    alerts = query.options(
+        joinedload(Alert.camera),
+        joinedload(Alert.profile),
+        joinedload(Alert.detection),
+    ).order_by(
         Alert.timestamp.desc()
     ).limit(limit).all()
-    
+
     results = []
     
     for i, alert in enumerate(alerts):
         results.append(AlertResponse(
             id=alert.id,
             log_id=alert.detection_id or "",
-            camera_id=alert.camera_id,
+            # alerts.camera_id is NULL on some legacy rows (the column is nullable in the
+            # database); one such row must not 500 the whole listing.
+            camera_id=alert.camera_id or "",
             camera_name=alert.camera.name if alert.camera else "Unknown",
             timestamp=to_ist_iso(alert.timestamp),
             severity=alert.severity,
@@ -385,7 +420,7 @@ def get_alerts(
             profile_name=alert.profile.name if alert.profile else "Unknown",
             role=alert.profile.role.value if alert.profile else "unknown",
             confidence=alert.detection.confidence if alert.detection else 0.0,
-            acknowledged=alert.acknowledged,
+            acknowledged=bool(alert.acknowledged),
             snapshot_tone=snapshot_tone_for(alert.id),
             source=alert.source.value if hasattr(alert.source, "value") else str(alert.source or "live"),
             batch_id=alert.batch_id,
@@ -414,7 +449,9 @@ def acknowledge_alert(
     return AlertResponse(
         id=alert.id,
         log_id=alert.detection_id or "",
-        camera_id=alert.camera_id,
+        # Legacy rows can have a NULL camera_id. The acknowledgement is already committed
+        # above, so failing to build the response here would report a saved ack as an error.
+        camera_id=alert.camera_id or "",
         camera_name=alert.camera.name if alert.camera else "Unknown",
         timestamp=to_ist_iso(alert.timestamp),
         severity=alert.severity,
@@ -423,7 +460,7 @@ def acknowledge_alert(
         profile_name=alert.profile.name if alert.profile else "Unknown",
         role=alert.profile.role.value if alert.profile else "unknown",
         confidence=alert.detection.confidence if alert.detection else 0.0,
-        acknowledged=alert.acknowledged,
+        acknowledged=bool(alert.acknowledged),
         snapshot_tone="sky",
     )
 
