@@ -32,17 +32,16 @@ import {
   SectionHeading,
   StatusBadge,
 } from '@/components/dashboard/shared'
-import { useAcknowledgeAlert } from '@/lib/use-acknowledge-alert'
+import { AlertTriageList } from '../alert-triage-list'
 import { CAMERA_STATUS_POLL_MS, useRealtimeInterval } from '@/lib/realtime/use-realtime-interval'
 import { formatTime, formatDateTime, statusLabel, toIstIsoString } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { DataFreshness, staleClass, useIsStale } from '../data-freshness'
-import type { Alert, DetectionStatus, CameraEpisode } from '@/lib/types'
+import type { DetectionStatus, CameraEpisode } from '@/lib/types'
 import { useDashboardMode } from '@/lib/mode-context'
 import { useCurrentUser } from '@/lib/auth-context'
 import {
   BellRing,
-  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -55,7 +54,6 @@ import {
   LogOut,
   Maximize2,
   Minimize2,
-  ScanFace,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -83,78 +81,6 @@ const PAGE_SIZE = 8
 
 // --- Alert sidebar ---------------------------------------------------------
 
-function AlertCard({
-  alert,
-  onAck,
-}: {
-  alert: Alert
-  onAck: (id: string) => void
-}) {
-  const { canEdit } = useCurrentUser()
-  const severityRing =
-    alert.severity === 'critical'
-      ? 'ring-destructive/40 border-destructive/40'
-      : alert.severity === 'high'
-        ? 'ring-warning/40 border-warning/40'
-        : 'ring-border'
-  return (
-    <div
-      className={cn(
-        'rounded-lg border bg-card/60 p-3 ring-1 ring-inset transition-colors',
-        severityRing,
-        alert.acknowledged && 'opacity-55',
-      )}
-    >
-      <div className="flex items-start gap-3">
-        <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-destructive/15 text-destructive ring-1 ring-inset ring-destructive/30">
-          <ScanFace className="size-5" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-2">
-            <p className="truncate text-xs font-bold text-foreground">
-              {alert.profileName || 'Unidentified Target'}
-            </p>
-            <Badge
-              variant="outline"
-              className={cn(
-                'rounded font-mono uppercase text-[9px] px-1.5 py-0.2',
-                alert.severity === 'critical'
-                  ? 'bg-destructive/15 text-destructive border-destructive/30'
-                  : alert.severity === 'high'
-                    ? 'bg-warning/15 text-warning border-warning/30'
-                    : 'bg-muted text-muted-foreground',
-              )}
-            >
-              {alert.severity}
-            </Badge>
-          </div>
-          <p className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground">
-            {alert.reason}
-          </p>
-          <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-muted-foreground">
-            <span>{alert.cameraName || alert.cameraId}</span>
-            <span>{formatTime(alert.timestamp)} IST</span>
-            <span className="font-semibold text-foreground">{alert.confidence.toFixed(1)}%</span>
-          </div>
-        </div>
-      </div>
-      <div className="mt-2.5 flex items-center gap-2 border-t border-border/40 pt-2">
-        <RoleBadge role={alert.role} />
-        <Button
-          size="xs"
-          variant={alert.acknowledged ? 'ghost' : 'outline'}
-          className="ml-auto h-6 text-[10px]"
-          disabled={alert.acknowledged || !canEdit}
-          title={!canEdit ? 'Requires Operator or Admin role to acknowledge alerts' : undefined}
-          onClick={() => canEdit && onAck(alert.id)}
-        >
-          <Check className="size-3" /> {alert.acknowledged ? 'Acknowledged' : 'Acknowledge'}
-        </Button>
-      </div>
-    </div>
-  )
-}
-
 function AlertSidebar() {
   const { mode, selectedBatchId } = useDashboardMode()
   const alertsPollMs = useRealtimeInterval(3000, mode === 'live')
@@ -170,9 +96,7 @@ function AlertSidebar() {
     queryFn: () => fetchAlerts(50, mode, selectedBatchId ?? undefined),
     refetchInterval: alertsPollMs,
   })
-  const ackMutation = useAcknowledgeAlert()
-
-  const list = alerts ?? []
+  const list = useMemo(() => alerts ?? [], [alerts])
   const activeCount = list.filter((a) => !a.acknowledged).length
   const stale = useIsStale(dataUpdatedAt, alertsPollMs, isError)
 
@@ -188,12 +112,6 @@ function AlertSidebar() {
         />
       </CardHeader>
       <CardContent className="flex max-h-[720px] flex-col gap-2.5 overflow-y-auto p-3">
-        {ackMutation.isError && (
-          <FeedErrorNotice
-            title="Acknowledge failed"
-            description="The alert is still unacknowledged. Try again."
-          />
-        )}
         {isError && (
           <FeedErrorNotice
             title={alerts ? 'Alert feed not updating' : 'Alert feed unavailable'}
@@ -217,13 +135,7 @@ function AlertSidebar() {
               No alerts in this view.
             </p>
           ) : (
-            list.map((alert) => (
-              <AlertCard
-                key={alert.id}
-                alert={alert}
-                onAck={(id) => ackMutation.mutate(id)}
-              />
-            ))
+            <AlertTriageList alerts={list} />
           )}
         </div>
       </CardContent>

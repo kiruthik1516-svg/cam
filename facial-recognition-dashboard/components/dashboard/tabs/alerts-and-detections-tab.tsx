@@ -25,21 +25,19 @@ import {
   FaceTile,
   FeedErrorNotice,
   PpeBadge,
-  RoleBadge,
   SectionHeading,
   StatusBadge,
 } from '@/components/dashboard/shared'
-import { useAcknowledgeAlert } from '@/lib/use-acknowledge-alert'
+import { AlertTriageList } from '../alert-triage-list'
 import { useRealtimeInterval } from '@/lib/realtime/use-realtime-interval'
 import { formatTime, formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { DataFreshness, staleClass, useIsStale } from '../data-freshness'
-import type { Alert, DetectionStatus } from '@/lib/types'
+import type { DetectionStatus } from '@/lib/types'
 import { useDashboardMode } from '@/lib/mode-context'
 import { useCurrentUser } from '@/lib/auth-context'
 import {
   BellRing,
-  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -60,96 +58,6 @@ import {
 import { LineageDrawer } from '@/components/dashboard/lineage-drawer'
 
 const PAGE_SIZE = 12
-
-// --- Alert Card -------------------------------------------------------------
-
-function AlertItemCard({
-  alert,
-  onAck,
-}: {
-  alert: Alert
-  onAck: (id: string) => void
-}) {
-  const { canEdit } = useCurrentUser()
-  const severityRing =
-    alert.severity === 'critical'
-      ? 'ring-destructive/50 border-destructive/40 bg-destructive/5'
-      : alert.severity === 'high'
-        ? 'ring-amber-500/50 border-amber-500/40 bg-amber-500/5'
-        : 'ring-border bg-card/60'
-
-  return (
-    <div
-      className={cn(
-        'rounded-lg border p-3.5 ring-1 ring-inset transition-all hover:shadow-md',
-        severityRing,
-        alert.acknowledged && 'opacity-50 grayscale',
-      )}
-    >
-      <div className="flex items-start gap-3">
-        <div
-          className={cn(
-            'flex size-10 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset',
-            alert.severity === 'critical'
-              ? 'bg-destructive/20 text-destructive ring-destructive/40'
-              : alert.severity === 'high'
-                ? 'bg-amber-500/20 text-amber-400 ring-amber-500/40'
-                : 'bg-primary/20 text-primary ring-primary/40',
-          )}
-        >
-          <ScanFace className="size-5" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-2">
-            <p className="truncate text-xs font-bold text-foreground">
-              {alert.profileName || 'Unidentified Target'}
-            </p>
-            <Badge
-              variant="outline"
-              className={cn(
-                'rounded font-mono uppercase text-[9px] px-1.5 py-0.2',
-                alert.severity === 'critical'
-                  ? 'bg-destructive/15 text-destructive border-destructive/30'
-                  : alert.severity === 'high'
-                    ? 'bg-warning/15 text-warning border-warning/30'
-                    : 'bg-muted text-muted-foreground',
-              )}
-            >
-              {alert.severity}
-            </Badge>
-          </div>
-          <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground leading-relaxed">
-            {alert.reason}
-          </p>
-          <div className="mt-2 flex items-center justify-between font-mono text-[10px] text-muted-foreground">
-            <span className="flex items-center gap-1 font-semibold text-foreground/80">
-              <Video className="size-3 text-cyan-400" />
-              {alert.cameraName || alert.cameraId}
-            </span>
-            <span>{formatTime(alert.timestamp)} IST</span>
-            <span className="font-semibold text-foreground">{alert.confidence.toFixed(1)}%</span>
-          </div>
-        </div>
-      </div>
-      <div className="mt-2.5 flex items-center gap-2 border-t border-border/40 pt-2">
-        <RoleBadge role={alert.role} />
-        <Button
-          size="xs"
-          variant={alert.acknowledged ? 'ghost' : 'outline'}
-          className={cn(
-            "ml-auto h-6 text-[10px] gap-1",
-            !alert.acknowledged && "border-amber-500/40 hover:bg-amber-500/10 text-amber-300"
-          )}
-          disabled={alert.acknowledged || !canEdit}
-          title={!canEdit ? 'Requires Operator or Admin role to acknowledge alerts' : undefined}
-          onClick={() => canEdit && onAck(alert.id)}
-        >
-          <Check className="size-3" /> {alert.acknowledged ? 'Acknowledged' : 'Acknowledge'}
-        </Button>
-      </div>
-    </div>
-  )
-}
 
 // --- Main Live Alerts & Detections Tab Component ----------------------------
 
@@ -237,13 +145,12 @@ export function LiveAlertsAndDetectionsTab() {
   const ledgerFailed = viewMode === 'episodes' ? episodesError : logsError
   const ledgerStale = useIsStale(ledgerUpdatedAt, feedPollMs, ledgerFailed)
 
-  const ackMutation = useAcknowledgeAlert()
-  const handleAck = (id: string) => ackMutation.mutate(id)
 
   const mergedAlerts = alerts
 
   const criticalCount = useMemo(() => mergedAlerts.filter((a) => a.severity === 'critical' && !a.acknowledged).length, [mergedAlerts])
   const highCount = useMemo(() => mergedAlerts.filter((a) => a.severity === 'high' && !a.acknowledged).length, [mergedAlerts])
+  const mediumCount = useMemo(() => mergedAlerts.filter((a) => a.severity === 'medium' && !a.acknowledged).length, [mergedAlerts])
 
   // Base episodes respecting transient noise filter
   const baseEpisodes = useMemo(() => {
@@ -375,11 +282,11 @@ export function LiveAlertsAndDetectionsTab() {
         <Card className="border-border/60 bg-card/60 backdrop-blur-sm">
           <CardContent className="p-3.5 flex items-center justify-between">
             <div>
-              <p className="text-[11px] font-mono text-muted-foreground uppercase">Unacknowledged Alerts</p>
+              <p className="text-[11px] font-mono text-muted-foreground uppercase">Open Critical + High</p>
               <p className="text-xl font-bold font-mono text-foreground mt-0.5">
                 {criticalCount + highCount}
                 <span className="text-xs font-normal text-muted-foreground ml-1.5 font-sans">
-                  ({criticalCount} critical)
+                  ({criticalCount} critical · {highCount} high · {mediumCount} medium open)
                 </span>
               </p>
             </div>
@@ -449,7 +356,14 @@ export function LiveAlertsAndDetectionsTab() {
             <CardHeader className="p-3.5 border-b border-border/60 pb-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <div className="size-2 rounded-full bg-destructive animate-pulse" />
+                  {/* Red + motion only while an unacknowledged critical alert is open. */}
+                  <div
+                    className={cn(
+                      'size-2 rounded-full',
+                      criticalCount > 0 ? 'bg-destructive motion-safe:animate-pulse' : 'bg-muted-foreground/40',
+                    )}
+                    aria-hidden="true"
+                  />
                   <CardTitle className="text-sm font-bold tracking-tight">Active Sentry Alerts</CardTitle>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -465,12 +379,6 @@ export function LiveAlertsAndDetectionsTab() {
             </CardHeader>
 
             <CardContent className="p-3 flex-1 flex flex-col gap-2.5 overflow-y-auto max-h-[760px]">
-              {ackMutation.isError && (
-                <FeedErrorNotice
-                  title="Acknowledge failed"
-                  description="The alert is still unacknowledged. Try again."
-                />
-              )}
               {alertsError && (
                 <FeedErrorNotice
                   title={alertsData ? 'Alert feed not updating' : 'Alert feed unavailable'}
@@ -496,9 +404,7 @@ export function LiveAlertsAndDetectionsTab() {
                     <p className="text-[11px]">The alert feed responded with no active alerts.</p>
                   </div>
                 ) : (
-                  mergedAlerts.map((alert) => (
-                    <AlertItemCard key={alert.id} alert={alert} onAck={handleAck} />
-                  ))
+                  <AlertTriageList alerts={mergedAlerts} density="roomy" />
                 )}
               </div>
             </CardContent>
