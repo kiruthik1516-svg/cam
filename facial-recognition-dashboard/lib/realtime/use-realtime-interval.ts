@@ -1,5 +1,13 @@
 import { useRealtimeHealthy } from './connection-store'
 
+/**
+ * Camera online/offline has no push: the backend never broadcasts on the `cameras` channel.
+ * Views that show camera status poll at this fixed rate (React Query pauses it while the tab
+ * is hidden, and uses the smallest interval when several views observe the same query).
+ * Drop this once the backend actually emits camera status changes.
+ */
+export const CAMERA_STATUS_POLL_MS = 15_000
+
 /** While realtime is healthy, push does the work; this slow poll only reconciles drift. */
 export const RECONCILE_MS = 30_000
 

@@ -33,7 +33,7 @@ import {
   StatusBadge,
 } from '@/components/dashboard/shared'
 import { useAcknowledgeAlert } from '@/lib/use-acknowledge-alert'
-import { useRealtimeInterval } from '@/lib/realtime/use-realtime-interval'
+import { CAMERA_STATUS_POLL_MS, useRealtimeInterval } from '@/lib/realtime/use-realtime-interval'
 import { formatTime, formatDateTime, statusLabel, toIstIsoString } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { Alert, DetectionStatus, CameraEpisode } from '@/lib/types'
@@ -2304,6 +2304,9 @@ function CctvDvrStation({
   const { data: cameras = [], isLoading } = useQuery({
     queryKey: ['cameras'],
     queryFn: () => fetchCameras(),
+    // No push for camera status (see CAMERA_STATUS_POLL_MS); without this a dropped camera
+    // stayed "online" on the wall until the page was reloaded.
+    refetchInterval: CAMERA_STATUS_POLL_MS,
   })
 
   const streamableCameras = useMemo(

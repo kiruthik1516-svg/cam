@@ -18,6 +18,7 @@ import {
   Shield,
 } from 'lucide-react'
 import { useCurrentUser } from '@/lib/auth-context'
+import { CAMERA_STATUS_POLL_MS } from '@/lib/realtime/use-realtime-interval'
 import { AccessControlPanel } from '@/components/dashboard/access-control-panel'
 
 const statusMeta: Record<
@@ -171,6 +172,7 @@ function CameraGrid({ onConfigure }: { onConfigure: (camera: Camera) => void }) 
   const { data: cameras = [] } = useQuery({
     queryKey: ['cameras'],
     queryFn: () => fetchCameras(),
+    refetchInterval: CAMERA_STATUS_POLL_MS, // no push for camera status
   })
   const online = cameras.filter((c) => c.status === 'online').length
   return (
