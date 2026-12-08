@@ -33,6 +33,7 @@ import {
   StatusBadge,
 } from '@/components/dashboard/shared'
 import { useAcknowledgeAlert } from '@/lib/use-acknowledge-alert'
+import { useRealtimeInterval } from '@/lib/realtime/use-realtime-interval'
 import { formatTime, formatDateTime, statusLabel, toIstIsoString } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { Alert, DetectionStatus, CameraEpisode } from '@/lib/types'
@@ -155,6 +156,7 @@ function AlertCard({
 
 function AlertSidebar() {
   const { mode, selectedBatchId } = useDashboardMode()
+  const alertsPollMs = useRealtimeInterval(3000, mode === 'live')
   const {
     data: alerts,
     isLoading,
@@ -164,7 +166,7 @@ function AlertSidebar() {
   } = useQuery({
     queryKey: ['alerts', mode, selectedBatchId],
     queryFn: () => fetchAlerts(50, mode, selectedBatchId ?? undefined),
-    refetchInterval: mode === 'live' ? 3000 : false,
+    refetchInterval: alertsPollMs,
   })
   const ackMutation = useAcknowledgeAlert()
 
@@ -552,18 +554,21 @@ function PresenceEventTrail() {
     setPage(0)
   }
 
+  // Socket-pushed data: slow reconcile while realtime is healthy, fast poll when it is not.
+  const trailPollMs = useRealtimeInterval(3000, mode === 'live')
+
   // 1. Fetch Aggregated Camera Presence Episodes (In/Out & Dwell)
   const { data: episodes = [], isLoading: episodesLoading } = useQuery({
     queryKey: ['camera-episodes', mode, selectedBatchId, gapThreshold, showTransientNoise],
     queryFn: () => fetchCameraEpisodes(150, mode, selectedBatchId ?? undefined, undefined, undefined, gapThreshold, 0, 0, !showTransientNoise),
-    refetchInterval: mode === 'live' ? 3000 : false,
+    refetchInterval: trailPollMs,
   })
 
   // 2. Fetch Granular Raw Detection Logs
   const { data: rawLogs = [], isLoading: logsLoading } = useQuery({
     queryKey: ['face-logs', mode, selectedBatchId],
     queryFn: () => fetchFaceLogs(150, 0, mode, selectedBatchId ?? undefined),
-    refetchInterval: mode === 'live' ? 3000 : false,
+    refetchInterval: trailPollMs,
   })
 
   // Base episodes respecting transient noise filter
@@ -1977,10 +1982,11 @@ function GridCameraView({
   const [logSearchQuery, setLogSearchQuery] = useState('')
   const [logCameraFilter, setLogCameraFilter] = useState('all')
 
+  const ledgerPollMs = useRealtimeInterval(3000)
   const { data: rawLogs = [] } = useQuery({
     queryKey: ['face-logs', 'live'],
     queryFn: () => fetchFaceLogs(100, 0, 'live'),
-    refetchInterval: 3000,
+    refetchInterval: ledgerPollMs,
   })
 
   const filteredLogs = useMemo(() => {

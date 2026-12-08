@@ -1,7 +1,11 @@
 'use client'
 
-import React, { useState, useEffect, useCallback } from 'react'
-import { authFetch, mediaUrl } from '@/lib/api/config'
+import React, { useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { mediaUrl } from '@/lib/api/config'
+import { sentinelJson } from '@/lib/api/sentinel'
+import { queryKeys } from '@/lib/query-keys'
+import { FeedErrorNotice } from '../shared'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -82,9 +86,6 @@ interface PlatformStats {
 }
 
 export function OperationalVisitsTab() {
-  const [sessions, setSessions] = useState<TelemetrySession[]>([])
-  const [stats, setStats] = useState<PlatformStats | null>(null)
-  const [loading, setLoading] = useState(true)
   const [selectedDay, setSelectedDay] = useState<number | 'ALL'>('ALL')
   const [selectedSessionType, setSelectedSessionType] = useState<string>('ALL')
   const [selectedTier, setSelectedTier] = useState<string>('ALL')
@@ -93,53 +94,41 @@ export function OperationalVisitsTab() {
   const [expandedSessionId, setExpandedSessionId] = useState<string | null>(null)
   const [previewEvidence, setPreviewEvidence] = useState<EventEvidence | null>(null)
 
-  // Fetch stats from backend
-  const fetchStats = useCallback(async () => {
-    try {
-      const res = await authFetch('/api/sentinel/stats')
-      if (res.ok) {
-        const data = await res.json()
-        setStats(data)
-      }
-    } catch (err) {
-      console.error('Error fetching sentinel stats:', err)
-    }
-  }, [])
+  // No push channel for telemetry sessions, so both queries keep a fixed poll.
+  const { data: stats } = useQuery<PlatformStats>({
+    queryKey: queryKeys.sentinel.stats(),
+    queryFn: () => sentinelJson<PlatformStats>('/api/sentinel/stats'),
+    refetchInterval: 5000,
+  })
 
-  // Fetch sessions from backend
-  const fetchSessions = useCallback(async (silent = false) => {
-    try {
-      if (!silent) setLoading(true)
+  const sessionFilters = {
+    day: selectedDay,
+    sessionType: selectedSessionType,
+    tier: selectedTier,
+    compoundOnly,
+  }
+  const {
+    data: sessionsData,
+    isLoading: loading,
+    isError,
+    isFetching,
+    refetch,
+  } = useQuery<TelemetrySession[]>({
+    queryKey: queryKeys.sentinel.sessions(sessionFilters),
+    queryFn: () => {
       let url = '/api/sentinel/sessions?limit=300'
       if (selectedDay !== 'ALL') url += `&day=${selectedDay}`
       if (selectedSessionType !== 'ALL') url += `&session_type=${encodeURIComponent(selectedSessionType)}`
       if (selectedTier !== 'ALL') url += `&attribution_tier=${selectedTier}`
       if (compoundOnly) url += `&is_compound=true`
-
-      const res = await authFetch(url)
-      if (res.ok) {
-        const data = await res.json()
-        setSessions(data)
-      }
-    } catch (err) {
-      console.error('Error fetching sessions:', err)
-    } finally {
-      if (!silent) setLoading(false)
-    }
-  }, [selectedDay, selectedSessionType, selectedTier, compoundOnly])
-
-  useEffect(() => {
-    fetchStats()
-  }, [fetchStats])
-
-  useEffect(() => {
-    fetchSessions(false)
-    const timer = setInterval(() => {
-      fetchSessions(true)
-      fetchStats()
-    }, 5000)
-    return () => clearInterval(timer)
-  }, [fetchSessions, fetchStats])
+      return sentinelJson<TelemetrySession[]>(url)
+    },
+    refetchInterval: 5000,
+  })
+  const sessions = useMemo(() => sessionsData ?? [], [sessionsData])
+  /** Failed with nothing to show: "no visits" would be a false statement. */
+  const unavailable = isError && !sessionsData
+  const stale = isError && !!sessionsData
 
   // Filtered by search query
   const filteredSessions = sessions.filter((s) => {
@@ -267,11 +256,28 @@ export function OperationalVisitsTab() {
         </div>
       </div>
 
+      {unavailable && (
+        <FeedErrorNotice
+          title="Operational visits unavailable"
+          description="The list and totals are unknown, not empty. Retrying automatically."
+          onRetry={() => void refetch()}
+          retrying={isFetching}
+        />
+      )}
+      {stale && (
+        <FeedErrorNotice
+          title="Showing last known visits"
+          description="The latest refresh failed, so new visits may be missing."
+          onRetry={() => void refetch()}
+          retrying={isFetching}
+        />
+      )}
+
       {/* Visits List */}
       <div className="space-y-3">
         {loading ? (
           <div className="text-center py-12 text-sm text-muted-foreground">Loading operational visits...</div>
-        ) : filteredSessions.length === 0 ? (
+        ) : unavailable ? null : filteredSessions.length === 0 ? (
           <div className="text-center py-12 text-sm text-muted-foreground">No visits match current filters.</div>
         ) : (
           filteredSessions.map((session) => {

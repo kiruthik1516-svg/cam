@@ -21,6 +21,7 @@ import {
   connectKpisWebSocket,
   type SocketObserver,
 } from '@/lib/api/websockets'
+import { queryKeys, REALTIME_ALERT_KEYS, REALTIME_CAMERA_KEYS, REALTIME_KPI_KEYS } from '@/lib/query-keys'
 import { connectionStore, type Channel } from './connection-store'
 
 export const PROBE_INTERVAL_MS = 15_000
@@ -74,15 +75,20 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
           console.error('Realtime alert listener failed:', e)
         }
       })
-      scheduleInvalidate('alerts', 'face-logs')
+      scheduleInvalidate(...REALTIME_ALERT_KEYS)
+      // Asset / hazard alarms also change what those tabs show (they have no socket of their own).
+      const type = (data as { type?: unknown } | null)?.type
+      if (typeof type === 'string' && /^(ASSET|HAZARD)/.test(type)) {
+        scheduleInvalidate(...queryKeys.sentinel.all)
+      }
     }, observe('alerts'))
 
     const wsCameras = connectCamerasWebSocket(() => {
-      scheduleInvalidate('cameras')
+      scheduleInvalidate(...REALTIME_CAMERA_KEYS)
     }, observe('cameras'))
 
     const wsKpis = connectKpisWebSocket(() => {
-      scheduleInvalidate('kpis', 'footfall', 'attendance', 'gender-dist')
+      scheduleInvalidate(...REALTIME_KPI_KEYS)
     }, observe('kpis'))
 
     // --- freshness probe --------------------------------------------------------------

@@ -55,6 +55,7 @@ import {
   Moon,
 } from 'lucide-react'
 import { useDashboardMode } from '@/lib/mode-context'
+import { useRealtimeInterval } from '@/lib/realtime/use-realtime-interval'
 import { SubjectDossierDrawer } from '@/components/dashboard/subject-dossier-drawer'
 
 const GENDER_COLORS: Record<string, string> = {
@@ -95,6 +96,7 @@ function useContainerWidth() {
 function FootfallChart({ selectedDates }: { selectedDates: Date[] }) {
   const { mode, selectedBatchId } = useDashboardMode()
   const { ref: chartContainerRef, width: containerWidth } = useContainerWidth()
+  const footfallPollMs = useRealtimeInterval(5000)
   const { data = [] } = useQuery({
     queryKey: ['footfall', selectedDates, mode, selectedBatchId],
     queryFn: () => {
@@ -117,7 +119,8 @@ function FootfallChart({ selectedDates }: { selectedDates: Date[] }) {
       
       return fetchFootfall(undefined, date_from, date_to, mode, selectedBatchId ?? undefined)
     },
-    refetchInterval: 5000, // Real-time: refresh every 5 seconds
+    // 'footfall' is invalidated by the kpis socket; poll only to reconcile / cover a degraded link.
+    refetchInterval: footfallPollMs,
   })
 
   // Generate all 24 hours (00 to 23) to ensure consistent X-axis labels
@@ -597,7 +600,9 @@ function DemographicPie({
   const { data = [] } = useQuery({
     queryKey: [queryKey, datesKey],
     queryFn: () => queryFn(selectedDates),
-    refetchInterval: 5000, // Real-time: refresh every 5 seconds
+    // Not push-invalidated: the key is a single flat string (`gender-dist-<mode>-…`), so the
+    // socket's ['gender-dist'] prefix never matches it. Keep the fixed poll.
+    refetchInterval: 5000,
   })
 
   // Calculate total detections across all genders
@@ -664,6 +669,7 @@ function DemographicPie({
 
 function AttendanceTable({ selectedDates, onOpenDossier }: { selectedDates: Date[]; onOpenDossier?: (id: string) => void }) {
   const { mode, selectedBatchId } = useDashboardMode()
+  const attendancePollMs = useRealtimeInterval(5000)
   const { data: filteredData = [] } = useQuery({
     queryKey: ['attendance', selectedDates, mode, selectedBatchId],
     queryFn: () => {
@@ -681,7 +687,8 @@ function AttendanceTable({ selectedDates, onOpenDossier }: { selectedDates: Date
 
       return fetchAttendance(undefined, date_from, date_to, mode, selectedBatchId ?? undefined)
     },
-    refetchInterval: 5000, // Real-time: refresh every 5 seconds
+    // 'attendance' is invalidated by the kpis socket; poll only to reconcile / cover a degraded link.
+    refetchInterval: attendancePollMs,
   })
   return (
     <Card className="gap-0 py-0">

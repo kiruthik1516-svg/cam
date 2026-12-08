@@ -23,6 +23,7 @@ import { ErrorBoundary } from '@/components/ui/error-boundary'
 import { useQuery } from '@tanstack/react-query'
 import { adaptFaceLog, fetchAlerts } from '@/lib/api'
 import { RealtimeProvider, useRealtimeAlerts } from '@/lib/realtime/realtime-provider'
+import { useRealtimeInterval } from '@/lib/realtime/use-realtime-interval'
 import {
   DashboardModeProvider,
   useDashboardMode,
@@ -57,10 +58,11 @@ import { ExportReportModal } from './export-report-modal'
  */
 function FullscreenAlertStrip({ onExit }: { onExit: () => void }) {
   const { mode, selectedBatchId } = useDashboardMode()
+  const alertsPollMs = useRealtimeInterval(3000, mode === 'live')
   const { data, isError } = useQuery({
     queryKey: ['alerts', mode, selectedBatchId],
     queryFn: () => fetchAlerts(50, mode, selectedBatchId ?? undefined),
-    refetchInterval: mode === 'live' ? 3000 : false,
+    refetchInterval: alertsPollMs,
   })
 
   const unacked = (data ?? []).filter((a) => !a.acknowledged)

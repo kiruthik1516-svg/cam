@@ -1,6 +1,7 @@
 'use client'
 
-import React, { useState, useEffect } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -29,7 +30,10 @@ import {
 } from '@/components/ui/dialog'
 import { authFetch, mediaUrl } from '@/lib/api/config'
 import { fetchCameras } from '@/lib/api/cameras'
+import { sentinelJson } from '@/lib/api/sentinel'
+import { queryKeys } from '@/lib/query-keys'
 import { useCurrentUser } from '@/lib/auth-context'
+import { FeedErrorNotice } from '../shared'
 import type { Camera } from '@/lib/types'
 
 interface MonitoredZone {
@@ -85,47 +89,46 @@ const SPECIES_ICONS: Record<string, string> = {
 
 export function HazardShieldTab() {
   const { canEdit } = useCurrentUser()
-  const [cameras, setCameras] = useState<Camera[]>([])
+  const queryClient = useQueryClient()
   const [selectedCameraId, setSelectedCameraId] = useState<string>('lab')
-  const [summary, setSummary] = useState<HazardSummary | null>(null)
-  const [loading, setLoading] = useState(true)
   const [simulating, setSimulating] = useState(false)
   const [showSimulator, setShowSimulator] = useState(false)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [selectedIncident, setSelectedIncident] = useState<HazardIncident | null>(null)
 
-  useEffect(() => {
-    fetchCameras()
-      .then((cams) => {
-        setCameras(cams)
-        if (cams.length > 0 && !cams.some((c) => c.id === 'lab' && c.status === 'online')) {
-          const online = cams.find((c) => c.status === 'online')
-          if (online) setSelectedCameraId(online.id)
-        }
-      })
-      .catch(() => {})
-  }, [])
+  const { data: cameras = [] } = useQuery<Camera[]>({
+    queryKey: queryKeys.cameras(),
+    queryFn: () => fetchCameras(),
+  })
 
-  const fetchSummary = async (silent = false) => {
-    try {
-      if (!silent) setLoading(true)
-      const res = await authFetch(`/api/sentinel/hazards/summary?camera_id=${encodeURIComponent(selectedCameraId)}`)
-      if (res.ok) {
-        const data = await res.json()
-        setSummary(data)
-      }
-    } catch (err) {
-      console.error('Failed to load hazard summary:', err)
-    } finally {
-      if (!silent) setLoading(false)
+  // Once, when cameras first arrive: prefer an online camera if the default 'lab' isn't one.
+  const autoPickedCamera = useRef(false)
+  useEffect(() => {
+    if (autoPickedCamera.current || cameras.length === 0) return
+    autoPickedCamera.current = true
+    if (!cameras.some((c) => c.id === 'lab' && c.status === 'online')) {
+      const online = cameras.find((c) => c.status === 'online')
+      if (online) setSelectedCameraId(online.id)
     }
-  }
+  }, [cameras])
 
-  useEffect(() => {
-    fetchSummary(false)
-    const timer = setInterval(() => fetchSummary(true), 5000)
-    return () => clearInterval(timer)
-  }, [selectedCameraId])
+  // No push channel for the summary, so it keeps a fixed poll (hazard alarms also invalidate
+  // the 'sentinel' prefix through RealtimeProvider for instant updates).
+  const {
+    data: summary,
+    isLoading: loading,
+    isError,
+    isFetching,
+    refetch,
+  } = useQuery<HazardSummary>({
+    queryKey: queryKeys.sentinel.hazardSummary(selectedCameraId),
+    queryFn: () =>
+      sentinelJson<HazardSummary>(`/api/sentinel/hazards/summary?camera_id=${encodeURIComponent(selectedCameraId)}`),
+    refetchInterval: 5000,
+  })
+  /** Failed with nothing to show: status is UNKNOWN, never "100% nominal". */
+  const unavailable = isError && !summary
+  const stale = isError && !!summary
 
   const handleSimulate = async (zone_id: string, species: string) => {
     try {
@@ -148,7 +151,7 @@ export function HazardShieldTab() {
       if (res.ok) {
         const result = await res.json()
         setStatusMessage(`Simulated confirmed ${species.toUpperCase()} alarm in ${result.alarm?.zone_name || zone_id}`)
-        fetchSummary(true)
+        void queryClient.invalidateQueries({ queryKey: queryKeys.sentinel.all })
       } else {
         setStatusMessage('Simulation rejected by temporal confirmation gate or schedule.')
       }
@@ -205,11 +208,11 @@ export function HazardShieldTab() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => fetchSummary(false)}
-            disabled={loading}
+            onClick={() => void refetch()}
+            disabled={isFetching}
             className="gap-2"
           >
-            <RotateCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            <RotateCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />
             Refresh
           </Button>
         </div>
@@ -222,6 +225,23 @@ export function HazardShieldTab() {
         </div>
       )}
 
+      {unavailable && (
+        <FeedErrorNotice
+          title="Hazard data unavailable"
+          description="Compliance, alerts and sightings below are unknown, not clear. Retrying automatically."
+          onRetry={() => void refetch()}
+          retrying={isFetching}
+        />
+      )}
+      {stale && (
+        <FeedErrorNotice
+          title="Showing last known hazard data"
+          description="The latest refresh failed, so new sightings may be missing."
+          onRetry={() => void refetch()}
+          retrying={isFetching}
+        />
+      )}
+
       {/* KPI Stats Overview */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="border-border/40 bg-card/60 backdrop-blur">
@@ -230,11 +250,20 @@ export function HazardShieldTab() {
             <ShieldCheck className="h-4 w-4 text-emerald-500" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-emerald-500">
-              {summary?.kpis?.sanitary_compliance_pct !== undefined ? Number(summary.kpis.sanitary_compliance_pct).toFixed(1) : (summary?.kpis?.active_alerts_count ? '92.5' : '100.0')}%
+            {/* No invented numbers: with no data this is unknown, not 100%. */}
+            <div className={`text-2xl font-bold ${summary ? 'text-emerald-500' : 'text-muted-foreground'}`}>
+              {summary?.kpis?.sanitary_compliance_pct !== undefined && summary?.kpis?.sanitary_compliance_pct !== null
+                ? `${Number(summary.kpis.sanitary_compliance_pct).toFixed(1)}%`
+                : '—'}
             </div>
             <p className="text-xs text-muted-foreground mt-1">
-              {summary?.kpis?.active_alerts_count ? 'Action required on active sightings' : 'Zero active infestation incidents'}
+              {!summary
+                ? loading
+                  ? 'Loading…'
+                  : 'Unknown — data unavailable'
+                : summary.kpis?.active_alerts_count
+                  ? 'Action required on active sightings'
+                  : 'Zero active infestation incidents'}
             </p>
           </CardContent>
         </Card>
@@ -246,7 +275,7 @@ export function HazardShieldTab() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              {summary?.monitored_zones ? summary.monitored_zones.length : (summary?.kpis?.monitored_zones_count ?? 0)}
+              {summary?.monitored_zones ? summary.monitored_zones.length : (summary?.kpis?.monitored_zones_count ?? '—')}
             </div>
             <p className="text-xs text-muted-foreground mt-1">
               High-res native cropper active
@@ -261,10 +290,18 @@ export function HazardShieldTab() {
           </CardHeader>
           <CardContent>
             <div className={`text-2xl font-bold ${summary?.kpis.active_alerts_count ? 'text-rose-500' : ''}`}>
-              {summary?.kpis.active_alerts_count ?? 0}
+              {summary ? (summary.kpis.active_alerts_count ?? 0) : '—'}
             </div>
             <p className="text-xs text-muted-foreground mt-1">
-              {summary?.kpis.active_alerts_count ? 'Requires immediate action' : 'Perimeter nominal'}
+              {!summary
+                ? loading
+                  ? 'Loading…'
+                  : 'Unknown — data unavailable'
+                : summary.kpis.active_alerts_count
+                  ? 'Requires immediate action'
+                  : stale
+                    ? 'None at last update'
+                    : 'Perimeter nominal'}
             </p>
           </CardContent>
         </Card>
@@ -276,7 +313,7 @@ export function HazardShieldTab() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              {summary?.kpis?.sightings_30d_count ?? 0}
+              {summary ? (summary.kpis?.sightings_30d_count ?? 0) : '—'}
             </div>
             <p className="text-xs text-muted-foreground mt-1">
               Confirmed via temporal gate
@@ -448,10 +485,16 @@ export function HazardShieldTab() {
               </Card>
             ))}
           </div>
+        ) : !summary ? (
+          <Card className="p-8 text-center text-muted-foreground">
+            <p>{loading ? 'Loading incidents…' : 'Incident feed unavailable — cannot confirm the facility is clear.'}</p>
+          </Card>
         ) : (
           <Card className="p-8 text-center text-muted-foreground">
             <CheckCircle2 className="h-8 w-8 mx-auto mb-2 text-emerald-500" />
-            <p>No pest or perimeter incidents recorded. Facility operates at 100% nominal sanitary status.</p>
+            <p>
+              No pest or perimeter incidents recorded{stale ? ' as of the last update' : ''}. Facility operates at 100% nominal sanitary status.
+            </p>
           </Card>
         )}
       </div>

@@ -30,6 +30,7 @@ import {
   StatusBadge,
 } from '@/components/dashboard/shared'
 import { useAcknowledgeAlert } from '@/lib/use-acknowledge-alert'
+import { useRealtimeInterval } from '@/lib/realtime/use-realtime-interval'
 import { formatTime, formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { Alert, DetectionStatus } from '@/lib/types'
@@ -154,6 +155,9 @@ function AlertItemCard({
 export function LiveAlertsAndDetectionsTab() {
   const { mode, selectedBatchId } = useDashboardMode()
   const { canEdit } = useCurrentUser()
+  // Sockets push these; polling only reconciles (slow) or covers for a degraded connection (fast).
+  const alertsPollMs = useRealtimeInterval(3000, mode === 'live')
+  const feedPollMs = useRealtimeInterval(5000, mode === 'live')
 
   // Queries
   const {
@@ -165,7 +169,7 @@ export function LiveAlertsAndDetectionsTab() {
   } = useQuery({
     queryKey: ['alerts', mode, selectedBatchId],
     queryFn: () => fetchAlerts(50, mode, selectedBatchId ?? undefined),
-    refetchInterval: mode === 'live' ? 3000 : false,
+    refetchInterval: alertsPollMs,
   })
   const alerts = useMemo(() => alertsData ?? [], [alertsData])
 
@@ -206,14 +210,14 @@ export function LiveAlertsAndDetectionsTab() {
   const { data: episodes = [], isLoading: episodesLoading } = useQuery({
     queryKey: ['camera-episodes', mode, selectedBatchId, gapThreshold],
     queryFn: () => fetchCameraEpisodes(50, mode, selectedBatchId ?? undefined, undefined, undefined, gapThreshold, 0, 0, false),
-    refetchInterval: mode === 'live' ? 5000 : false,
+    refetchInterval: feedPollMs,
   })
 
   // Fetch Granular Raw Detection Logs
   const { data: rawLogs = [], isLoading: logsLoading } = useQuery({
     queryKey: ['face-logs', mode, selectedBatchId],
     queryFn: () => fetchFaceLogs(50, 0, mode, selectedBatchId ?? undefined),
-    refetchInterval: mode === 'live' ? 5000 : false,
+    refetchInterval: feedPollMs,
   })
 
   const ackMutation = useAcknowledgeAlert()

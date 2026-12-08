@@ -1,8 +1,12 @@
 'use client'
 
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useMemo, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { authFetch } from '@/lib/api/config'
+import { sentinelJson } from '@/lib/api/sentinel'
 import { fetchCameras } from '@/lib/api/cameras'
+import { queryKeys } from '@/lib/query-keys'
+import { FeedErrorNotice } from '../shared'
 import { useCurrentUser } from '@/lib/auth-context'
 import type { Camera } from '@/lib/types'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
@@ -63,40 +67,37 @@ const CLASS_ICONS: Record<string, string> = {
 
 export function AssetFlowTab() {
   const { canEdit } = useCurrentUser()
-  const [cameras, setCameras] = useState<Camera[]>([])
+  const queryClient = useQueryClient()
   const [selectedCameraId, setSelectedCameraId] = useState<string>('all')
-  const [bays, setBays] = useState<BayOccupancy[]>([])
-  const [loading, setLoading] = useState(true)
   const [showSimulator, setShowSimulator] = useState(false)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
 
-  useEffect(() => {
-    fetchCameras()
-      .then((cams) => setCameras(cams))
-      .catch(() => {})
-  }, [])
+  const { data: cameras = [] } = useQuery<Camera[]>({
+    queryKey: queryKeys.cameras(),
+    queryFn: () => fetchCameras(),
+  })
 
-  const fetchBays = useCallback(async (silent = false) => {
-    try {
-      if (!silent) setLoading(true)
-      const q = selectedCameraId !== 'all' ? `?camera_id=${encodeURIComponent(selectedCameraId)}` : ''
-      const res = await authFetch(`/api/sentinel/assets/bays${q}`)
-      if (res.ok) {
-        const data = await res.json()
-        setBays(data)
-      }
-    } catch (err) {
-      console.error('Asset fetch error:', err)
-    } finally {
-      if (!silent) setLoading(false)
-    }
-  }, [selectedCameraId])
-
-  useEffect(() => {
-    fetchBays(false)
-    const timer = setInterval(() => fetchBays(true), 3000)
-    return () => clearInterval(timer)
-  }, [fetchBays])
+  // Occupancy has no push channel, so this keeps a fixed poll (asset alarms also invalidate
+  // the 'sentinel' prefix through RealtimeProvider for instant updates).
+  const {
+    data: baysData,
+    isLoading: loading,
+    isError,
+    isFetching,
+    refetch,
+  } = useQuery<BayOccupancy[]>({
+    queryKey: queryKeys.sentinel.assetBays(selectedCameraId),
+    queryFn: () =>
+      sentinelJson<BayOccupancy[]>(
+        `/api/sentinel/assets/bays${selectedCameraId !== 'all' ? `?camera_id=${encodeURIComponent(selectedCameraId)}` : ''}`,
+      ),
+    refetchInterval: 3000,
+  })
+  const bays = useMemo(() => baysData ?? [], [baysData])
+  /** No data at all and the request failed: counts are UNKNOWN, never zero. */
+  const unavailable = isError && !baysData
+  /** Have older data but the latest refresh failed. */
+  const stale = isError && !!baysData
 
   const handleSimulate = async (action: 'add_drum' | 'dwell_alarm' | 'human_occlude') => {
     try {
@@ -107,10 +108,13 @@ export function AssetFlowTab() {
       if (res.ok) {
         const data = await res.json()
         setStatusMessage(data.action || data.message || 'Simulation step triggered!')
-        fetchBays(true)
+        void queryClient.invalidateQueries({ queryKey: queryKeys.sentinel.all })
+      } else {
+        setStatusMessage(`Simulation failed (${res.status}).`)
       }
     } catch (err) {
       console.error('Simulate error:', err)
+      setStatusMessage('Simulation request failed.')
     }
   }
 
@@ -163,10 +167,10 @@ export function AssetFlowTab() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => fetchBays(false)}
+            onClick={() => void refetch()}
             className="gap-2"
           >
-            <RotateCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
+            <RotateCw className={`size-4 ${isFetching ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
           </Button>
         </div>
@@ -179,27 +183,54 @@ export function AssetFlowTab() {
         </div>
       )}
 
+      {unavailable && (
+        <FeedErrorNotice
+          title="Asset bay data unavailable"
+          description="The counts below are unknown, not zero. Retrying automatically."
+          onRetry={() => void refetch()}
+          retrying={isFetching}
+        />
+      )}
+      {stale && (
+        <FeedErrorNotice
+          title="Showing last known asset data"
+          description="The latest refresh failed, so these numbers may be out of date."
+          onRetry={() => void refetch()}
+          retrying={isFetching}
+        />
+      )}
+
       {/* KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Card className="border-border bg-card/60 backdrop-blur-sm p-4">
           <div className="text-[11px] text-muted-foreground uppercase font-semibold">Tracked Assets</div>
-          <div className="text-3xl font-bold mt-1 text-foreground">{totalAssets}</div>
+          <div className="text-3xl font-bold mt-1 text-foreground">{unavailable ? '—' : totalAssets}</div>
           <div className="text-[10px] text-muted-foreground mt-1">Anchored inside live ROI bays</div>
         </Card>
 
         <Card className="border-border bg-card/60 backdrop-blur-sm p-4">
           <div className="text-[11px] text-muted-foreground uppercase font-semibold">Monitored Bays</div>
-          <div className="text-3xl font-bold mt-1 text-primary">{bays.length}</div>
+          <div className="text-3xl font-bold mt-1 text-primary">{unavailable ? '—' : bays.length}</div>
           <div className="text-[10px] text-muted-foreground mt-1">Synced from Visual ROI Studio</div>
         </Card>
 
         <Card className="border-border bg-card/60 backdrop-blur-sm p-4">
           <div className="text-[11px] text-muted-foreground uppercase font-semibold">Dwell Alarms</div>
-          <div className={`text-3xl font-bold mt-1 ${totalAlarms > 0 ? 'text-rose-400 animate-pulse' : 'text-emerald-400'}`}>
-            {totalAlarms}
+          <div
+            className={`text-3xl font-bold mt-1 ${
+              unavailable ? 'text-muted-foreground' : totalAlarms > 0 ? 'text-rose-400 animate-pulse' : 'text-emerald-400'
+            }`}
+          >
+            {unavailable ? '—' : totalAlarms}
           </div>
           <div className="text-[10px] text-muted-foreground mt-1">
-            {totalAlarms > 0 ? 'Exceeded allowed dwell' : 'Corridors clear'}
+            {unavailable
+              ? 'Unknown — data unavailable'
+              : totalAlarms > 0
+                ? 'Exceeded allowed dwell'
+                : stale
+                  ? 'None at last update'
+                  : 'Corridors clear'}
           </div>
         </Card>
 
@@ -211,7 +242,7 @@ export function AssetFlowTab() {
       </div>
 
       {/* Empty State or Bay Occupancy Cards */}
-      {!loading && bays.length === 0 ? (
+      {unavailable ? null : !loading && bays.length === 0 ? (
         <Card className="border-dashed border-border bg-card/40 p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <Compass className="size-6 text-primary shrink-0" />
@@ -377,6 +408,10 @@ export function AssetFlowTab() {
               {loading ? (
                 <tr>
                   <td colSpan={7} className="text-center py-8 text-muted-foreground">Loading assets...</td>
+                </tr>
+              ) : unavailable ? (
+                <tr>
+                  <td colSpan={7} className="text-center py-8 text-muted-foreground">Asset data unavailable.</td>
                 </tr>
               ) : bays.flatMap((b) => b.active_assets).length === 0 ? (
                 <tr>

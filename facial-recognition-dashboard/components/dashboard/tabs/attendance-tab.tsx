@@ -1,6 +1,7 @@
 'use client'
 
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -8,7 +9,10 @@ import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { formatTime } from '@/lib/format'
 import { authFetch } from '@/lib/api/config'
+import { sentinelJson } from '@/lib/api/sentinel'
+import { queryKeys } from '@/lib/query-keys'
 import { useCurrentUser } from '@/lib/auth-context'
+import { FeedErrorNotice } from '../shared'
 import {
   Users,
   UserCheck,
@@ -57,72 +61,66 @@ const TIER_BADGES: Record<string, { label: string; className: string }> = {
 
 export function AttendanceTab() {
   const { canEdit } = useCurrentUser()
-  const [data, setData] = useState<AttendanceSummary | null>(null)
-  const [archiveSessions, setArchiveSessions] = useState<RosterItem[]>([])
-  const [totalStaff, setTotalStaff] = useState<number>(52)
+  const queryClient = useQueryClient()
   const [attendanceView, setAttendanceView] = useState<'live' | 'archive'>('live')
   const [showSimulator, setShowSimulator] = useState(false)
-  const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
   const [simulatedSubject, setSimulatedSubject] = useState('REAL-01')
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
 
-  const fetchAttendance = useCallback(async (silent = false) => {
-    try {
-      if (!silent) setLoading(true)
-      const res = await authFetch('/api/sentinel/attendance/today')
-      if (res.ok) {
-        const json = await res.json()
-        setData(json)
-      }
-    } catch (err) {
-      console.error('Attendance fetch error:', err)
-    } finally {
-      if (!silent) setLoading(false)
-    }
-  }, [])
+  // Live roster. No push channel for tripwire clock-ins, so a fixed poll stays
+  // (the 'sentinel' prefix is also invalidated by attendance mutations below).
+  const {
+    data,
+    isLoading: loading,
+    isError,
+    isFetching,
+    refetch: refetchToday,
+  } = useQuery<AttendanceSummary>({
+    queryKey: queryKeys.sentinel.attendanceToday(),
+    queryFn: () => sentinelJson<AttendanceSummary>('/api/sentinel/attendance/today'),
+    refetchInterval: 5000,
+  })
+  /** Failed with nothing to show: headcount is UNKNOWN, not 0. */
+  const unavailable = isError && !data
+  const stale = isError && !!data
 
-  // Fetch archive shifts from telemetry sessions
-  const fetchArchiveShifts = useCallback(async () => {
-    try {
-      const res = await authFetch('/api/sentinel/sessions?session_type=WORKFORCE_ATTENDANCE&limit=100')
-      if (res.ok) {
-        const sessions = await res.json()
-        const mapped: RosterItem[] = sessions.map((s: any) => ({
-          session_id: s.id,
-          subject_id: s.matched_operator_id || `SUBJ-${s.day}`,
-          operator_name: s.matched_operator_id ? `Operator ${s.matched_operator_id}` : `Worker Day-${String(s.day).padStart(2, '0')}`,
-          department: 'Operations',
-          camera_id: s.camera_id || 'reception',
-          clock_in_time: formatTime(s.start_time),
-          clock_out_time: s.end_time ? formatTime(s.end_time) : null,
-          duration_minutes: Math.max(1, Math.round((s.duration_sec || s.duration_seconds || 60) / 60)),
-          status: 'COMPLETED',
-          attribution_tier: s.attribution_tier || 'DIRECT_MATCH',
-          biometric_confidence: s.biometric_confidence || 0.85,
-        }))
-        setArchiveSessions(mapped)
-      }
-    } catch (err) {
-      console.error('Archive shifts fetch error:', err)
-    }
-  }, [])
+  // Archive shifts from telemetry sessions (loaded once, refreshed on demand).
+  const {
+    data: archiveSessions = [],
+    isError: archiveError,
+    refetch: refetchArchive,
+  } = useQuery<RosterItem[]>({
+    queryKey: queryKeys.sentinel.attendanceArchive(),
+    queryFn: async () => {
+      const sessions = await sentinelJson<any[]>('/api/sentinel/sessions?session_type=WORKFORCE_ATTENDANCE&limit=100')
+      return sessions.map((s) => ({
+        session_id: s.id,
+        subject_id: s.matched_operator_id || `SUBJ-${s.day}`,
+        operator_name: s.matched_operator_id ? `Operator ${s.matched_operator_id}` : `Worker Day-${String(s.day).padStart(2, '0')}`,
+        department: 'Operations',
+        camera_id: s.camera_id || 'reception',
+        clock_in_time: formatTime(s.start_time),
+        clock_out_time: s.end_time ? formatTime(s.end_time) : null,
+        duration_minutes: Math.max(1, Math.round((s.duration_sec || s.duration_seconds || 60) / 60)),
+        status: 'COMPLETED',
+        attribution_tier: s.attribution_tier || 'DIRECT_MATCH',
+        biometric_confidence: s.biometric_confidence || 0.85,
+      }))
+    },
+  })
 
-  // Fetch dynamic stats + live 5s polling for tripwire clock-ins
-  useEffect(() => {
-    fetchAttendance(false)
-    fetchArchiveShifts()
-    authFetch('/api/sentinel/stats')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((st) => {
-        if (st?.total_profiles) {
-          setTotalStaff(st.total_profiles)
-        }
-      })
-      .catch(() => {})
-    const timer = setInterval(() => fetchAttendance(true), 5000)
-    return () => clearInterval(timer)
-  }, [fetchAttendance, fetchArchiveShifts])
+  // Enrolled staff count. Unknown stays unknown (previously defaulted to a made-up 52).
+  const { data: sentinelStats } = useQuery<{ total_profiles?: number }>({
+    queryKey: queryKeys.sentinel.stats(),
+    queryFn: () => sentinelJson<{ total_profiles?: number }>('/api/sentinel/stats'),
+  })
+  const totalStaff = typeof sentinelStats?.total_profiles === 'number' ? sentinelStats.total_profiles : null
+
+  const refreshAll = () => {
+    void refetchToday()
+    void refetchArchive()
+  }
 
   const handleExportCsv = async () => {
     try {
@@ -167,7 +165,7 @@ export function AttendanceTab() {
 
       if (res.ok) {
         setStatusMessage(`Successfully recorded ${action} for ${simulatedSubject}!`)
-        fetchAttendance()
+        void queryClient.invalidateQueries({ queryKey: queryKeys.sentinel.all })
       } else {
         setStatusMessage(`Failed to record ${action}.`)
       }
@@ -220,10 +218,10 @@ export function AttendanceTab() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => { fetchAttendance(false); fetchArchiveShifts(); }}
+            onClick={refreshAll}
             className="gap-2"
           >
-            <RotateCw className="size-4" />
+            <RotateCw className={cn('size-4', isFetching && 'animate-spin')} />
             <span>Refresh</span>
           </Button>
 
@@ -245,11 +243,30 @@ export function AttendanceTab() {
         </div>
       )}
 
+      {unavailable && (
+        <FeedErrorNotice
+          title="Attendance data unavailable"
+          description="Headcount and roster are unknown, not zero. Retrying automatically."
+          onRetry={() => void refetchToday()}
+          retrying={isFetching}
+        />
+      )}
+      {stale && (
+        <FeedErrorNotice
+          title="Showing last known attendance"
+          description="The latest refresh failed, so the headcount may be out of date."
+          onRetry={() => void refetchToday()}
+          retrying={isFetching}
+        />
+      )}
+
       {/* KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Card className="border-border bg-card/60 backdrop-blur-sm p-4">
           <div className="text-[11px] text-muted-foreground uppercase font-semibold">Currently On-Site</div>
-          <div className="text-3xl font-bold mt-1 text-emerald-400">{data?.currently_on_site ?? 0}</div>
+          <div className={cn('text-3xl font-bold mt-1', unavailable ? 'text-muted-foreground' : 'text-emerald-400')}>
+            {unavailable ? '—' : (data?.currently_on_site ?? '—')}
+          </div>
           <div className="text-[10px] text-emerald-400 mt-1 flex items-center gap-1">
             <span className="size-2 rounded-full bg-emerald-400 animate-pulse" /> Live Active Headcount
           </div>
@@ -257,19 +274,19 @@ export function AttendanceTab() {
 
         <Card className="border-border bg-card/60 backdrop-blur-sm p-4">
           <div className="text-[11px] text-muted-foreground uppercase font-semibold">Today Total Sign-Ins</div>
-          <div className="text-3xl font-bold mt-1 text-foreground">{data?.total_clocked_in_today ?? 0}</div>
+          <div className="text-3xl font-bold mt-1 text-foreground">{data?.total_clocked_in_today ?? '—'}</div>
           <div className="text-[10px] text-muted-foreground mt-1">Unique entries logged</div>
         </Card>
 
         <Card className="border-border bg-card/60 backdrop-blur-sm p-4">
           <div className="text-[11px] text-muted-foreground uppercase font-semibold">Completed Shifts</div>
-          <div className="text-3xl font-bold mt-1 text-blue-400">{data?.total_completed_shifts_today ?? 0}</div>
+          <div className="text-3xl font-bold mt-1 text-blue-400">{data?.total_completed_shifts_today ?? '—'}</div>
           <div className="text-[10px] text-blue-400 mt-1">Paired exit departures</div>
         </Card>
 
         <Card className="border-border bg-card/60 backdrop-blur-sm p-4">
           <div className="text-[11px] text-muted-foreground uppercase font-semibold">Registered Staff</div>
-          <div className="text-3xl font-bold mt-1 text-foreground">{totalStaff}</div>
+          <div className="text-3xl font-bold mt-1 text-foreground">{totalStaff ?? '—'}</div>
           <div className="text-[10px] text-muted-foreground mt-1">Enrolled Operator Profiles</div>
         </Card>
       </div>
@@ -330,7 +347,7 @@ export function AttendanceTab() {
             )}
           >
             <span className={cn("size-2 rounded-full", attendanceView === 'live' ? "bg-emerald-500 animate-pulse" : "bg-muted-foreground/40")} />
-            <span>Live Turnstile Today ({data?.roster?.length ?? 0})</span>
+            <span>Live Turnstile Today ({data ? data.roster?.length ?? 0 : '—'})</span>
           </button>
           <button
             type="button"
@@ -375,6 +392,10 @@ export function AttendanceTab() {
               {loading ? (
                 <tr>
                   <td colSpan={7} className="text-center py-8 text-muted-foreground">Loading attendance roster...</td>
+                </tr>
+              ) : (attendanceView === 'live' ? unavailable : archiveError && archiveSessions.length === 0) ? (
+                <tr>
+                  <td colSpan={7} className="text-center py-8 text-muted-foreground">Attendance records unavailable.</td>
                 </tr>
               ) : filteredRoster.length === 0 ? (
                 <tr>

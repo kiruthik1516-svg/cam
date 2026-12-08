@@ -144,6 +144,23 @@ export function deriveConnection(s: ConnectionSnapshot, now: number, browserOnli
   return { state: 'live', attempt: 0, seconds: null, down: [] }
 }
 
+/** Pure: every socket open and the freshness probe succeeding (no clock involved). */
+export function isRealtimeHealthy(s: ConnectionSnapshot): boolean {
+  return CHANNELS.every((c) => s.channels[c].status === 'open') && s.lastDataAt !== null && !s.dataError
+}
+
+/**
+ * Boolean subscription: re-renders only when healthy <-> unhealthy flips, never on the
+ * clock tick, so it is safe to call from large components that own polling queries.
+ */
+export function useRealtimeHealthy(): boolean {
+  return useSyncExternalStore(
+    connectionStore.subscribe,
+    () => isRealtimeHealthy(connectionStore.getSnapshot()),
+    () => false,
+  )
+}
+
 /** React hook: current connection status, re-evaluated every second so ages tick. */
 export function useConnectionStatus(): ConnectionStatus {
   const snap = useSyncExternalStore(connectionStore.subscribe, connectionStore.getSnapshot, connectionStore.getSnapshot)
