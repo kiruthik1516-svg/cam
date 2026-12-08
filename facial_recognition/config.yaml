@@ -1,0 +1,88 @@
+# Camera and recognition settings
+webcam_index: 0
+rtsp_urls: []
+
+# Valid next-camera hops for movement tracking. Omitted origins allow any hop.
+camera_routes:
+  webcam: [poc-view]
+  poc-view: [webcam]
+max_camera_travel_seconds: 300
+
+# Cosine similarity threshold for identity matching (0.48 calibrated for commercial OMZ reid-0095)
+similarity_threshold: 0.48
+
+# Face Quality Thresholds for Adaptive Recognition
+# High: immediate recognition. Medium: temporal deferral. Poor: ignored.
+quality_thresholds:
+  high:
+    min_size: 70
+    min_confidence: 0.65
+    min_sharpness: 80.0
+    illumination_range: [35, 220]
+    min_pose_score: 0.60
+    min_occlusion_score: 0.55
+  medium:
+    min_size: 32
+    min_confidence: 0.40
+    min_sharpness: 35.0
+    illumination_range: [15, 240]
+    min_pose_score: 0.35
+    min_occlusion_score: 0.30
+  temporal_observations_required: 4
+
+# Temporal Face-Track Identity Fusion Settings
+track_fusion:
+  max_observation_window_seconds: 3.0
+  max_observations_per_track: 30
+  min_observations_to_finalize: 3
+  finalization_similarity_threshold: 0.48
+  finalization_margin: 0.10
+  max_missed_frames: 15
+  quality_weight_gamma: 2.0
+  temporal_decay_lambda: 0.1
+  max_active_tracks: 50
+
+# Use GPU backend when available. Install onnxruntime-gpu separately for GPU support.
+use_gpu: false
+
+
+
+# Resize every frame before inference for speed. This is the detection/embedding frame size.
+inference_frame_width: 640
+inference_frame_height: 640
+
+# CPU-only tuning: larger 384x384 detection grid for doorway cameras, optimized frame skipping.
+# Override at runtime: python facial_recognition/main_cpu.py -r 480 --max
+cpu_inference_frame_width: 384
+cpu_inference_frame_height: 384
+cpu_frame_skip: 3
+cpu_recognition_interval: 2
+cpu_use_fast_detector: false
+cpu_detector_model: auto
+cpu_tier: auto
+
+# Per-camera inference tier overrides (max: 480x480 skip 2, fast: 384x384 skip 3, mid: 256x256 skip 4, slow: 192x192 skip 6)
+# Entrance and reception cameras default to max or fast to guarantee >80px face resolution for reliable matching
+camera_tiers:
+  reception: max
+  entrance: max
+  main-entrance: max
+  lane: fast
+
+# Webcam capture size (override with --cam-res on CLI)
+camera_width: 640
+camera_height: 480
+
+# Known faces enrollment directory and saved gallery file path
+known_faces_dir: known_faces
+gallery_path: known_faces/gallery.npz
+
+# Log file path for every detection event
+log_file: detections.csv
+
+# Database URL for real-time logging to PostgreSQL
+# Format: postgresql://user:password@host:port/database
+database_url: postgresql://postgres:postgres@localhost:5432/facial_recognition
+
+# Seconds to wait before retrying a dropped or unavailable camera connection
+reconnect_interval_seconds: 10

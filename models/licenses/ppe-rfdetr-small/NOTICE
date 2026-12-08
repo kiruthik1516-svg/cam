@@ -1,0 +1,41 @@
+PPE RF-DETR Small
+Copyright 2026 インフラインテリジェンス (Infra Intelligence)
+
+この重みとコードは Apache License 2.0 で公開します（LICENSE を参照）。
+The weights and code are released under the Apache License 2.0 (see LICENSE).
+
+The detector (ppe_rfdetr_small_v1.onnx, ppe_rfdetr_small_v1.pth) is fine-tuned from RF-DETR Small.
+  RF-DETR — Copyright 2025 Roboflow, Inc. — Apache License 2.0
+  https://github.com/roboflow/rf-detr
+
+The head classifier (ppe_head_cls_v1.onnx) contains the unmodified weights of DINOv2-small
+(revision ed25f3a31f01632728cabb09d1542f84ab7b0056) followed by an RBF SVM trained by us.
+  DINOv2 — Copyright (c) Meta Platforms, Inc. and affiliates. — Apache License 2.0
+  https://github.com/facebookresearch/dinov2
+  https://huggingface.co/facebook/dinov2-small
+
+Libraries used by examples/: ONNX Runtime (MIT), NumPy (BSD-3-Clause), Pillow (MIT-CMU), OpenCV (Apache-2.0).
+
+Training data (detector and head classifier):
+  - Roboflow Universe: Construction Site Safety (v30) — CC BY 4.0
+    https://universe.roboflow.com/roboflow-universe-projects/construction-site-safety
+  - Roboflow Universe: Hard Hat Workers (v10) — Public Domain (original dataset: CC0 1.0, Harvard Dataverse doi:10.7910/DVN/7CBGOS)
+    https://universe.roboflow.com/joseph-nelson/hard-hat-workers
+  - Open Images V7 — CC BY 2.0 (images, per Flickr author); CC BY 4.0 (boxes, Google LLC)
+    https://storage.googleapis.com/openimages/web/index.html
+  - Wikimedia Commons — per image (CC0 / Public domain / CC BY / CC BY-SA)
+    https://commons.wikimedia.org/
+
+  The images and their labels are NOT included in this release, and the images are not contained in the weights.
+  画像とラベルはこの公開物に含めていません。
+  Box annotations of Open Images V7 are by Google LLC, licensed CC BY 4.0. Each Open Images image is licensed
+  CC BY 2.0 by its Flickr author.
+  Some Wikimedia Commons images are licensed CC BY-SA (351 images). The weights are released under the
+  Apache License 2.0 on our interpretation that trained weights are not the images themselves; no court ruling
+  confirms this interpretation.
+  一部の画像（Wikimedia Commons の 351 枚）は CC BY-SA です。学習済みの重みは画像そのものではないと考え、
+  重みは Apache-2.0 で公開しています（作者の解釈で、これを確かめた判例はありません）。
+
+  The source, title, author, license and URL of each image used for training and validation are listed in
+  ATTRIBUTION.csv (10,357 images).
+  画像ごとの出所・題名・作者・ライセンス・URL は ATTRIBUTION.csv にあります（10,357 枚）。

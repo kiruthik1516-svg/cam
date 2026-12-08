@@ -1,0 +1,66 @@
+# Unified PPE class scheme for the merged "master" dataset.
+# Order = YOLO class ids. Keep "no_<item>" classes: the backend reads them as explicit violations
+# (engine_v2/ppe_detector.classify_model_label).
+names:
+  - person
+  - helmet
+  - no_helmet
+  - vest
+  - no_vest
+  - mask
+  - no_mask
+  - gloves
+  - no_gloves
+  - goggles
+  - no_goggles
+  - boots
+  - no_boots
+
+# Source class name -> unified name. Matching is case-insensitive; '-', ' ' and '_' are treated alike.
+# Classes not listed here (safety cone, machinery, vehicle, ladder, fall-detected, ...) are dropped.
+aliases:
+  person: person
+  worker: person
+  human: person
+  hardhat: helmet
+  hard_hat: helmet
+  helmet: helmet
+  safety_helmet: helmet
+  no_hardhat: no_helmet
+  no_hard_hat: no_helmet
+  no_helmet: no_helmet
+  without_helmet: no_helmet
+  safety_vest: vest
+  vest: vest
+  hi_vis_vest: vest
+  reflective_vest: vest
+  no_safety_vest: no_vest
+  no_vest: no_vest
+  without_vest: no_vest
+  mask: mask
+  face_mask: mask
+  no_mask: no_mask
+  gloves: gloves
+  glove: gloves
+  no_gloves: no_gloves
+  no_glove: no_gloves
+  goggles: goggles
+  glass: goggles
+  glasses: goggles
+  safety_glasses: goggles
+  no_goggles: no_goggles
+  no_glass: no_goggles
+  boots: boots
+  shoes: boots
+  safety_shoe: boots
+  safety_shoes: boots
+  no_boots: no_boots
+  no_shoes: no_boots
+
+# Per-source overrides (source name as given to merge_datasets.py --source NAME=PATH).
+# Use when a dataset uses an ambiguous name, e.g. SHEL5K's "head" means a head WITHOUT a helmet.
+overrides:
+  shel5k:
+    head: no_helmet
+    person_with_helmet: helmet
+    person_without_helmet: no_helmet

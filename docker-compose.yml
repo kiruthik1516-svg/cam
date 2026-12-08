@@ -1,0 +1,156 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: facial_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: facial_ops
+      TZ: Asia/Kolkata
+      PGTZ: Asia/Kolkata
+    ports:
+      # Host-only: the database must not be reachable from the LAN / Tailscale.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d facial_ops"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: facial_redis
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Kolkata
+    ports:
+      # Host-only: Redis has no password.
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: facial_backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: redis://redis:6379/0
+      PORT: 1223
+      CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001
+      SECRET_KEY: ${SECRET_KEY}
+      EDGE_API_KEY: ${EDGE_API_KEY}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      FACE_CROP_KEY: ${FACE_CROP_KEY:-}
+      STORE_ENROLLMENT_FACES: ${STORE_ENROLLMENT_FACES:-true}
+      DEBUG: "false"
+      ENABLE_FORENSIC_SEARCH: "true"
+      DISABLE_WEBCAM: ${DISABLE_WEBCAM:-true}
+      DVR_IP: ${DVR_IP:-192.168.1.16}
+      DVR_USERNAME: ${DVR_USERNAME:-poc_view}
+      DVR_PASSWORD: ${DVR_PASSWORD:?set DVR_PASSWORD in .env}
+      DVR_RTSP_PORT: ${DVR_RTSP_PORT:-554}
+      DVR_RTSP_PATH: ${DVR_RTSP_PATH:-cam/realmonitor?channel={channel}&subtype=1}
+      DVR_CHANNELS: ${DVR_CHANNELS:-4,1,5,8}
+      DVR_CAMERA_NAMES: ${DVR_CAMERA_NAMES:-reception,lane,staff-room,lab}
+      DVR_CAMERA_DISPLAY_NAMES: ${DVR_CAMERA_DISPLAY_NAMES:-Reception Desk,Lane Gate,Staff Room,Laboratory}
+      DVR_CAMERA_ZONES: ${DVR_CAMERA_ZONES:-Reception,Entrance Gate,Office Area,Research Lab}
+      HOST_FOOTAGE_DIR: ${HOST_FOOTAGE_DIR:-D:\DBGT POC}
+      FOOTAGE_ROOTS: ${FOOTAGE_ROOTS:-/footage,/app/data,/d,/e,D:\,E:\}
+      # Edge outbox ledger on a named volume so queued detections survive image rebuilds
+      # (the ./data bind mount is read-only inside the container on Docker Desktop).
+      LEDGER_DB_PATH: /app/ledger/edge_ledger.db
+      # PPE model file in ./models (see models/README.md). RF-DETR small (Apache-2.0) with our retrained helmet
+      # decision; its companion files (head classifier, helmet weights) must sit next to it.
+      # The previous AGPL-3.0 model (safetyvision_v2_640.onnx) has been removed from ./models and must not be
+      # reintroduced into a commercial build (see models/README.md).
+      PPE_MODEL_PATH: ${PPE_MODEL_PATH:-ppe_rfdetr_small_v1.onnx}
+      # Only trust X-Forwarded-For from these proxies (comma-separated IPs; uvicorn reads this).
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+      TZ: Asia/Kolkata
+    volumes:
+      - ./backend:/app/backend
+      - ./facial_recognition:/app/facial_recognition
+      - ./engine_v2:/app/engine_v2
+      - ./team_reports:/app/team_reports
+      - ./data:/app/data
+      - ./incident_evidence_v2:/app/incident_evidence_v2
+      # AI model weights (e.g. models/ppe_yolov8m.onnx); read-only, not baked into the image
+      - ./models:/app/models:ro
+      - ledger:/app/ledger
+      - ${HOST_FOOTAGE_DIR:-./data}:/footage:ro
+    ports:
+      - "1223:1223"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:1223/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 180s
+
+  frontend:
+    build:
+      context: ./facial-recognition-dashboard
+      dockerfile: Dockerfile
+    container_name: facial_frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:1223
+      NEXT_PUBLIC_WS_URL: ws://localhost:1223
+      INTERNAL_BACKEND_URL: http://backend:1223
+      DOCKER_CONTAINER: "true"
+      NODE_ENV: production
+      TZ: Asia/Kolkata
+    ports:
+      - "3000:3000"
+
+  detector:
+    build:
+      context: .
+      dockerfile: Dockerfile.detector
+    container_name: facial_detector
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      API_URL: http://backend:1223
+      EDGE_API_KEY: ${EDGE_API_KEY}
+      DATABASE_URL: ${DATABASE_URL}
+      TZ: Asia/Kolkata
+    volumes:
+      - ./data:/app/data
+      - ./pending:/app/pending
+    # Uncomment deploy block on JarvisLabs / GPU instances:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+    profiles:
+      - detector
+      - full
+
+volumes:
+  pgdata:
+    driver: local
+  ledger:
+    driver: local

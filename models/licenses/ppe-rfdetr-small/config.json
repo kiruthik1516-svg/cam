@@ -1,0 +1,137 @@
+{
+  "model_id": "ppe_rfdetr_small_v1",
+  "architecture": "RF-DETR Small (detector) + DINOv2-small with RBF SVM (head classifier)",
+  "detector": {
+    "file": {
+      "pytorch": "ppe_rfdetr_small_v1.pth",
+      "onnx": "ppe_rfdetr_small_v1.onnx"
+    },
+    "parameters": 31798144,
+    "classes": [
+      {
+        "id": 0,
+        "name": "person",
+        "name_ja": "人"
+      },
+      {
+        "id": 1,
+        "name": "head",
+        "name_ja": "頭"
+      },
+      {
+        "id": 2,
+        "name": "vest",
+        "name_ja": "安全ベスト"
+      }
+    ],
+    "input": {
+      "name": "image",
+      "shape": [
+        1,
+        3,
+        512,
+        512
+      ],
+      "layout": "NCHW",
+      "color": "RGB",
+      "dtype": "float32",
+      "value_range": [
+        0,
+        255
+      ],
+      "resize": "stretch to square (no aspect ratio, no letterbox), bilinear without antialias (cv2.INTER_LINEAR)",
+      "normalization": "in-graph: x/255, then ImageNet mean/std",
+      "mean": [
+        0.485,
+        0.456,
+        0.406
+      ],
+      "std": [
+        0.229,
+        0.224,
+        0.225
+      ]
+    },
+    "output": {
+      "name": "dets6",
+      "shape": [
+        1,
+        300,
+        6
+      ],
+      "row_format": [
+        "x1",
+        "y1",
+        "x2",
+        "y2",
+        "score",
+        "class_id"
+      ],
+      "coordinates": "normalized xyxy 0..1",
+      "score": "max sigmoid score over the 3 classes for each query (in-graph)",
+      "class_id": "argmax class (0..2), stored as float32",
+      "nms": "not required"
+    }
+  },
+  "head_classifier": {
+    "file": {
+      "onnx": "ppe_head_cls_v1.onnx"
+    },
+    "backbone": {
+      "name": "DINOv2-small",
+      "source": "facebook/dinov2-small",
+      "revision": "ed25f3a31f01632728cabb09d1542f84ab7b0056",
+      "license": "Apache-2.0"
+    },
+    "feature": "concat(CLS token, mean of patch tokens) of the last hidden state, L2-normalized (768)",
+    "classifier": "RBF SVM (2040 support vectors, gamma 1.0002) + Platt sigmoid",
+    "input": {
+      "name": "image",
+      "shape": [
+        "n",
+        3,
+        224,
+        224
+      ],
+      "layout": "NCHW",
+      "color": "RGB",
+      "dtype": "float32",
+      "value_range": [
+        0,
+        255
+      ],
+      "normalization": "in-graph: x/255, then ImageNet mean/std",
+      "crop": "square around the head box, side = max(w, h) * (1 + 2 * 0.15), integer-truncated, outside of the image filled with black, resized to 224 with PIL (bicubic)"
+    },
+    "output": {
+      "name": "p_helmet",
+      "shape": [
+        "n"
+      ],
+      "meaning": "probability that the head wears a construction helmet"
+    }
+  },
+  "postprocess": {
+    "code": [
+      "postprocess/heads.py",
+      "postprocess/workers.py"
+    ],
+    "detect_floor": 0.05,
+    "head_merge_iou": 0.5,
+    "fallback_head": {
+      "when": "person score >= 0.4, height >= 64 px, no head >= 0.3 whose center is in the top 35% of the person box",
+      "box": "square at the top centre of the person box, side = min(0.7 * w, 0.2 * h)",
+      "score": 0.3
+    },
+    "person_threshold": 0.4,
+    "part_threshold": 0.3,
+    "helmet_threshold": 0.5,
+    "min_person_height_for_vest_off": 64,
+    "states": [
+      "on",
+      "off",
+      "unknown"
+    ]
+  },
+  "thresholds_note": "all thresholds were chosen on the training-side validation split only"
+}
