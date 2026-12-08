@@ -19,7 +19,7 @@ import { AssetFlowTab } from './tabs/asset-flow-tab'
 import { HazardShieldTab } from './tabs/hazard-shield-tab'
 import { LiveAlertsAndDetectionsTab } from './tabs/alerts-and-detections-tab'
 import { VisionLayersTab } from './tabs/vision-layers-tab'
-import { ErrorBoundary } from '@/components/ui/error-boundary'
+import { WidgetBoundary } from '@/components/ui/widget-boundary'
 import { adaptFaceLog } from '@/lib/api'
 import { RealtimeProvider, useRealtimeAlerts } from '@/lib/realtime/realtime-provider'
 import { FullscreenAlertStrip } from './fullscreen-alert-strip'
@@ -327,51 +327,51 @@ function DashboardInner() {
           )}
         >
           <TabsContent value="alerts" className="m-0 p-0 h-full">
-            <ErrorBoundary>
+            <WidgetBoundary name="Live Alerts" variant="tab" resetKeys={[mode, workspace]}>
               <AlertsTab
                 isFullscreen={isDvrFullscreen}
                 onToggleFullscreen={handleToggleDvrFullscreen}
               />
-            </ErrorBoundary>
+            </WidgetBoundary>
           </TabsContent>
           <TabsContent value="activity-alerts">
-            <ErrorBoundary><LiveAlertsAndDetectionsTab /></ErrorBoundary>
+            <WidgetBoundary name="Alerts & Detections" variant="tab" resetKeys={[mode, workspace]}><LiveAlertsAndDetectionsTab /></WidgetBoundary>
           </TabsContent>
           <TabsContent value="attendance">
-            <ErrorBoundary><AttendanceTab /></ErrorBoundary>
+            <WidgetBoundary name="Attendance" variant="tab" resetKeys={[mode, workspace]}><AttendanceTab /></WidgetBoundary>
           </TabsContent>
           <TabsContent value="asset-flow">
-            <ErrorBoundary><AssetFlowTab /></ErrorBoundary>
+            <WidgetBoundary name="Asset Flow" variant="tab" resetKeys={[mode, workspace]}><AssetFlowTab /></WidgetBoundary>
           </TabsContent>
           <TabsContent value="hazard-shield">
-            <ErrorBoundary><HazardShieldTab /></ErrorBoundary>
+            <WidgetBoundary name="Hazard Shield" variant="tab" resetKeys={[mode, workspace]}><HazardShieldTab /></WidgetBoundary>
           </TabsContent>
           <TabsContent value="operational-visits">
-            <ErrorBoundary><OperationalVisitsTab /></ErrorBoundary>
+            <WidgetBoundary name="Operational Visits" variant="tab" resetKeys={[mode, workspace]}><OperationalVisitsTab /></WidgetBoundary>
           </TabsContent>
           <TabsContent value="roi-studio">
-            <ErrorBoundary><RoiStudioTab /></ErrorBoundary>
+            <WidgetBoundary name="ROI Studio" variant="tab" resetKeys={[mode, workspace]}><RoiStudioTab /></WidgetBoundary>
           </TabsContent>
           <TabsContent value="ai-layers">
-            <ErrorBoundary><VisionLayersTab /></ErrorBoundary>
+            <WidgetBoundary name="Vision Layers" variant="tab" resetKeys={[mode, workspace]}><VisionLayersTab /></WidgetBoundary>
           </TabsContent>
           <TabsContent value="forensic">
-            <ErrorBoundary><ForensicTab /></ErrorBoundary>
+            <WidgetBoundary name="Forensic" variant="tab" resetKeys={[mode, workspace]}><ForensicTab /></WidgetBoundary>
           </TabsContent>
           <TabsContent value="audit">
-            <ErrorBoundary><CctvAuditPanel /></ErrorBoundary>
+            <WidgetBoundary name="CCTV Audit" variant="tab" resetKeys={[mode, workspace]}><CctvAuditPanel /></WidgetBoundary>
           </TabsContent>
           <TabsContent value="footage-persons">
-            <ErrorBoundary><CctvPersonsTab onNavigateToForensic={() => setTab('forensic')} /></ErrorBoundary>
+            <WidgetBoundary name="Footage Persons" variant="tab" resetKeys={[mode, workspace]}><CctvPersonsTab onNavigateToForensic={() => setTab('forensic')} /></WidgetBoundary>
           </TabsContent>
           <TabsContent value="profiles">
-            <ErrorBoundary><ProfilesTab /></ErrorBoundary>
+            <WidgetBoundary name="Profiles" variant="tab" resetKeys={[mode, workspace]}><ProfilesTab /></WidgetBoundary>
           </TabsContent>
           <TabsContent value="analytics">
-            <ErrorBoundary><AnalyticsTab /></ErrorBoundary>
+            <WidgetBoundary name="Analytics" variant="tab" resetKeys={[mode, workspace]}><AnalyticsTab /></WidgetBoundary>
           </TabsContent>
           <TabsContent value="system">
-            <ErrorBoundary><SystemTab /></ErrorBoundary>
+            <WidgetBoundary name="System" variant="tab" resetKeys={[mode, workspace]}><SystemTab /></WidgetBoundary>
           </TabsContent>
         </main>
       </Tabs>

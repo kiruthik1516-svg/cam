@@ -22,6 +22,7 @@ import {
   fetchImportBatches,
 } from '@/lib/api'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
+import { WidgetBoundary } from '@/components/ui/widget-boundary'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -1135,7 +1136,9 @@ export function AnalyticsTab() {
       )}
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.6fr_1fr]">
-        <FootfallChart selectedDates={selectedDates} />
+        <WidgetBoundary name="Footfall chart" resetKeys={[mode, selectedBatchId]}>
+          <FootfallChart selectedDates={selectedDates} />
+        </WidgetBoundary>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
           <DateSelector
             title={mode === 'archive' ? 'Clip Date Navigator' : 'Date Selector'}
@@ -1146,6 +1149,7 @@ export function AnalyticsTab() {
               setDatePreset('custom')
             }}
           />
+          <WidgetBoundary name="Gender ratio chart" resetKeys={[mode, selectedBatchId]}>
           <DemographicPie
             title="Gender Ratio"
             description={mode === 'archive' ? 'Gender distribution in ingested clip' : 'Shows gender split for selected date(s)'}
@@ -1163,10 +1167,15 @@ export function AnalyticsTab() {
             }}
             colors={GENDER_COLORS}
           />
+          </WidgetBoundary>
         </div>
       </div>
-      <AttendanceTable selectedDates={selectedDates} onOpenDossier={(id) => setDossierSubjectId(id)} />
-      <NocturnalAnomaliesCard selectedDates={selectedDates} onOpenDossier={(id) => setDossierSubjectId(id)} />
+      <WidgetBoundary name="Attendance table" resetKeys={[mode, selectedBatchId]}>
+        <AttendanceTable selectedDates={selectedDates} onOpenDossier={(id) => setDossierSubjectId(id)} />
+      </WidgetBoundary>
+      <WidgetBoundary name="Nocturnal anomalies" resetKeys={[mode, selectedBatchId]}>
+        <NocturnalAnomaliesCard selectedDates={selectedDates} onOpenDossier={(id) => setDossierSubjectId(id)} />
+      </WidgetBoundary>
 
       {/* Forensic Intelligence Dossier Drawer */}
       <SubjectDossierDrawer

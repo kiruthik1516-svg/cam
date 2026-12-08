@@ -12,6 +12,7 @@ import {
   getCameraStreamTicket,
 } from '@/lib/api'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
+import { WidgetBoundary } from '@/components/ui/widget-boundary'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -2091,7 +2092,7 @@ function GridCameraView({
             className="group relative cursor-pointer overflow-hidden rounded-sm border border-white/15 bg-black transition-all hover:border-cyan-400 hover:shadow-[0_0_12px_rgba(6,182,212,0.4)] select-none w-full h-full"
             title={`Click to focus on ${camera.name}`}
           >
-            <CameraStreamTile camera={camera} initialLive={true} fitMode={fitMode} />
+            <WidgetBoundary name={`Camera ${camera.name ?? camera.id}`}><CameraStreamTile camera={camera} initialLive={true} fitMode={fitMode} /></WidgetBoundary>
 
             {/* Click to Focus Overlay on Hover */}
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-cyan-950/20 opacity-0 transition-opacity group-hover:opacity-100">
@@ -2336,7 +2337,7 @@ function CctvDvrStation({
         </div>
         {!isFullscreen && showAlertsSidebar && (
           <div className="hidden lg:block w-80 shrink-0 h-full overflow-hidden">
-            <AlertSidebar />
+            <WidgetBoundary name="Alert sidebar"><AlertSidebar /></WidgetBoundary>
           </div>
         )}
       </div>
@@ -2383,7 +2384,7 @@ function CctvDvrStation({
       </div>
       {!isFullscreen && showAlertsSidebar && (
         <div className="hidden lg:block w-80 shrink-0 h-full overflow-hidden">
-          <AlertSidebar />
+          <WidgetBoundary name="Alert sidebar"><AlertSidebar /></WidgetBoundary>
         </div>
       )}
     </div>
