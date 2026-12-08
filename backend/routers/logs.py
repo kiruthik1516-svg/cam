@@ -351,6 +351,7 @@ def get_camera_episodes(
 def get_alerts(
     response: Response,
     limit: int = Query(50, le=500),
+    offset: int = Query(0, ge=0, description="Rows to skip (newest-first), for paging."),
     camera_id: Optional[str] = Query(None, description="Filter by camera ID"),
     source: Optional[str] = Query(None, description="Filter by data source: 'live' or 'archive'"),
     batch_id: Optional[str] = Query(None, description="Filter by specific archive batch ID"),
@@ -400,11 +401,12 @@ def get_alerts(
         joinedload(Alert.profile),
         joinedload(Alert.detection),
     ).order_by(
-        Alert.timestamp.desc()
-    ).limit(limit).all()
+        # id breaks timestamp ties so pages never repeat or skip a row.
+        Alert.timestamp.desc(), Alert.id.desc()
+    ).offset(offset).limit(limit).all()
 
     results = []
-    
+
     for i, alert in enumerate(alerts):
         results.append(AlertResponse(
             id=alert.id,

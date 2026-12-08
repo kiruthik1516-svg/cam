@@ -113,6 +113,29 @@ def test_total_count_ignores_limit_but_respects_filters():
     assert r.headers["X-Total-Count"] == "60"
 
 
+def test_offset_pages_do_not_overlap_or_skip():
+    everything = [a["id"] for a in _get(limit=500).json()]
+    assert len(everything) == 65
+    pages = []
+    for off in range(0, 65, 20):
+        pages += [a["id"] for a in _get(limit=20, offset=off).json()]
+    assert pages == everything  # same order, no duplicates, nothing missing
+
+
+def test_offset_composes_with_filters_and_total_is_unchanged():
+    first = _get(severity="medium", acknowledged="false", limit=25, offset=0)
+    second = _get(severity="medium", acknowledged="false", limit=25, offset=25)
+    ids1 = [a["id"] for a in first.json()]
+    ids2 = [a["id"] for a in second.json()]
+    assert not set(ids1) & set(ids2)
+    assert first.headers["X-Total-Count"] == second.headers["X-Total-Count"] == "60"
+    assert len(_get(severity="medium", acknowledged="false", limit=25, offset=50).json()) == 10
+
+
+def test_negative_offset_is_rejected():
+    assert _get(offset=-1).status_code == 422
+
+
 def test_results_stay_newest_first():
     ts = [a["timestamp"] for a in _get(severity="critical,high", acknowledged="false").json()]
     assert ts == sorted(ts, reverse=True)
