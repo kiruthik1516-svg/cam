@@ -20,14 +20,9 @@ import { HazardShieldTab } from './tabs/hazard-shield-tab'
 import { LiveAlertsAndDetectionsTab } from './tabs/alerts-and-detections-tab'
 import { VisionLayersTab } from './tabs/vision-layers-tab'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  connectAlertsWebSocket,
-  connectCamerasWebSocket,
-  connectKpisWebSocket,
-  adaptFaceLog,
-  fetchAlerts,
-} from '@/lib/api'
+import { useQuery } from '@tanstack/react-query'
+import { adaptFaceLog, fetchAlerts } from '@/lib/api'
+import { RealtimeProvider, useRealtimeAlerts } from '@/lib/realtime/realtime-provider'
 import {
   DashboardModeProvider,
   useDashboardMode,
@@ -204,8 +199,6 @@ function DashboardInner() {
     return () => document.removeEventListener('fullscreenchange', handleFsChange)
   }, [isDvrFullscreen])
 
-  const queryClient = useQueryClient()
-
   // Ensure active tab is within current workspace
   useEffect(() => {
     const tabsForWs = WORKSPACE_TABS[workspace] || WORKSPACE_TABS.sentry
@@ -247,65 +240,30 @@ function DashboardInner() {
     modeRef.current = mode
   }, [mode])
 
-  // Global WebSocket Sentry listener (always listening regardless of mode)
-  useEffect(() => {
-    // Coalesce bursts of socket events into one refetch per query-key group.
-    // (Previously this wrote to ['face-logs'] / ['unknown-captures'] directly, but
-    // every real query uses a longer key, so those writes landed in caches nobody reads.)
-    const pending = new Set<string>()
-    let timer: ReturnType<typeof setTimeout> | null = null
-    const scheduleInvalidate = (...keys: string[]) => {
-      keys.forEach((k) => pending.add(k))
-      if (timer) return
-      timer = setTimeout(() => {
-        timer = null
-        const batch = Array.from(pending)
-        pending.clear()
-        batch.forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }))
-      }, 300)
-    }
+  // Sockets live in RealtimeProvider; this only reacts to alert payloads (always, regardless of mode).
+  useRealtimeAlerts((data: unknown) => {
+    const alertData = data as Record<string, unknown> | null
+    if (!alertData || !alertData.id) return
+    try {
+      const newLog = adaptFaceLog(alertData)
 
-    const wsAlerts = connectAlertsWebSocket((data: unknown) => {
-      const alertData = data as Record<string, unknown> | null
-      if (alertData && alertData.id) {
-        try {
-          const newLog = adaptFaceLog(alertData)
-
-          // If in Archive mode and an alert comes from a live camera, trigger Live Sentry banner
-          if (
-            modeRef.current === 'archive' &&
-            (newLog.status === 'flagged' || (newLog as any).role === 'blacklist' || (newLog as any).role === 'watchlist')
-          ) {
-            setLiveSentryAlert({
-              id: newLog.id,
-              cameraName: newLog.cameraName,
-              profileName: newLog.profileName,
-              status: newLog.status,
-              timestamp: newLog.timestamp,
-            })
-          }
-        } catch (e) {
-          console.error('WebSocket adaptation error:', e)
-        }
+      // If in Archive mode and an alert comes from a live camera, trigger Live Sentry banner
+      if (
+        modeRef.current === 'archive' &&
+        (newLog.status === 'flagged' || (newLog as any).role === 'blacklist' || (newLog as any).role === 'watchlist')
+      ) {
+        setLiveSentryAlert({
+          id: newLog.id,
+          cameraName: newLog.cameraName,
+          profileName: newLog.profileName,
+          status: newLog.status,
+          timestamp: newLog.timestamp,
+        })
       }
-      scheduleInvalidate('alerts', 'face-logs')
-    })
-
-    const wsCameras = connectCamerasWebSocket(() => {
-      scheduleInvalidate('cameras')
-    })
-
-    const wsKpis = connectKpisWebSocket(() => {
-      scheduleInvalidate('kpis', 'footfall', 'attendance', 'gender-dist')
-    })
-
-    return () => {
-      if (timer) clearTimeout(timer)
-      wsAlerts.close()
-      wsCameras.close()
-      wsKpis.close()
+    } catch (e) {
+      console.error('WebSocket adaptation error:', e)
     }
-  }, [queryClient])
+  })
 
   const currentTabs = WORKSPACE_TABS[workspace] || WORKSPACE_TABS.sentry
 
@@ -485,7 +443,9 @@ function DashboardInner() {
 export function Dashboard() {
   return (
     <DashboardModeProvider>
-      <DashboardInner />
+      <RealtimeProvider>
+        <DashboardInner />
+      </RealtimeProvider>
     </DashboardModeProvider>
   )
 }

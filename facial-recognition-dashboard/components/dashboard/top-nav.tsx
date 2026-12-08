@@ -20,6 +20,8 @@ import type { SystemHealth } from '@/lib/types'
 import { useDashboardMode } from '@/lib/mode-context'
 import { useCurrentUser } from '@/lib/auth-context'
 import { SettingsModal } from './settings-modal'
+import { ConnectionChip } from './connection-chip'
+import { useConnectionStatus } from '@/lib/realtime/connection-store'
 import { useState, useEffect } from 'react'
 
 function VersionBundleBadge() {
@@ -247,11 +249,22 @@ export function TopNav() {
   })
 
   // Fail closed: a missing/failed KPI feed is "unknown", never "nominal".
+  // A cached "Nominal" must not read as verified while the connection is stale or down.
+  const { state: connectionState } = useConnectionStatus()
+  const connectionUnverified = connectionState === 'stale' || connectionState === 'offline'
   const health: HealthState =
-    kpis?.systemHealth === 'green' || kpis?.systemHealth === 'yellow' || kpis?.systemHealth === 'red'
+    !connectionUnverified &&
+    (kpis?.systemHealth === 'green' || kpis?.systemHealth === 'yellow' || kpis?.systemHealth === 'red')
       ? kpis.systemHealth
       : 'unknown'
-  const healthText = health === 'unknown' ? (kpisError ? 'No data' : 'Checking…') : healthLabel[health]
+  const healthText =
+    health === 'unknown'
+      ? connectionUnverified
+        ? 'Unverified'
+        : kpisError
+          ? 'No data'
+          : 'Checking…'
+      : healthLabel[health]
   const connectedCameras =
     typeof kpis?.connectedCameras === 'number' ? kpis.connectedCameras : null
   const totalCameras = typeof kpis?.totalCameras === 'number' ? kpis.totalCameras : null
@@ -369,7 +382,13 @@ export function TopNav() {
             <span className="text-border">|</span>
             <div
               className="flex items-center gap-1.5"
-              title={health === 'unknown' ? 'System health unknown: KPI feed not responding' : 'System Health'}
+              title={
+                health === 'unknown'
+                  ? connectionUnverified
+                    ? 'System health cannot be verified: the connection is stale or down'
+                    : 'System health unknown: KPI feed not responding'
+                  : 'System Health'
+              }
               role="status"
               aria-label={`System health: ${healthText}`}
             >
@@ -383,6 +402,8 @@ export function TopNav() {
                 {healthText}
               </span>
             </div>
+            <span className="text-border">|</span>
+            <ConnectionChip />
           </div>
 
           <div className="flex items-center gap-1.5">
