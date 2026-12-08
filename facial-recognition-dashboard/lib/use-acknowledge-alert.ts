@@ -5,11 +5,19 @@ import { acknowledgeAlert } from '@/lib/api'
 import { notify } from '@/lib/notify'
 import type { Alert } from '@/lib/types'
 
-type Snapshots = [readonly unknown[], Alert[] | undefined][]
+// Cached ['alerts', ...] entries are either a plain list or, for the filtered
+// "attention" query, a page { alerts, total }.
+type AlertsCache = Alert[] | { alerts: Alert[]; total: number | null } | undefined
+type Snapshots = [readonly unknown[], AlertsCache][]
+
+function mapAlerts(old: AlertsCache, fn: (a: Alert) => Alert): AlertsCache {
+  if (Array.isArray(old)) return old.map(fn)
+  if (old && Array.isArray(old.alerts)) return { ...old, alerts: old.alerts.map(fn) }
+  return old
+}
 
 function markAcknowledged(ids: Set<string>) {
-  return (old: Alert[] | undefined) =>
-    Array.isArray(old) ? old.map((a) => (ids.has(a.id) ? { ...a, acknowledged: true } : a)) : old
+  return (old: AlertsCache) => mapAlerts(old, (a) => (ids.has(a.id) ? { ...a, acknowledged: true } : a))
 }
 
 /**
@@ -25,8 +33,8 @@ export function useAcknowledgeAlert() {
     mutationFn: (id: string) => acknowledgeAlert(id, true),
     onMutate: async (id: string) => {
       await queryClient.cancelQueries({ queryKey: ['alerts'] })
-      const snapshots = queryClient.getQueriesData<Alert[]>({ queryKey: ['alerts'] })
-      queryClient.setQueriesData<Alert[]>({ queryKey: ['alerts'] }, markAcknowledged(new Set([id])))
+      const snapshots: Snapshots = queryClient.getQueriesData<AlertsCache>({ queryKey: ['alerts'] })
+      queryClient.setQueriesData<AlertsCache>({ queryKey: ['alerts'] }, markAcknowledged(new Set([id])))
       return { snapshots }
     },
     onError: (_err, _id, context) => {
@@ -54,21 +62,20 @@ export function useAcknowledgeAlerts() {
     },
     onMutate: async (ids: string[]) => {
       await queryClient.cancelQueries({ queryKey: ['alerts'] })
-      const snapshots: Snapshots = queryClient.getQueriesData<Alert[]>({ queryKey: ['alerts'] })
-      queryClient.setQueriesData<Alert[]>({ queryKey: ['alerts'] }, markAcknowledged(new Set(ids)))
+      const snapshots: Snapshots = queryClient.getQueriesData<AlertsCache>({ queryKey: ['alerts'] })
+      queryClient.setQueriesData<AlertsCache>({ queryKey: ['alerts'] }, markAcknowledged(new Set(ids)))
       return { snapshots }
     },
     onSuccess: ({ total, failed }, _ids, context) => {
       if (failed.length === 0) return
       // Put back only what the server did not accept.
       const failedSet = new Set(failed)
-      context?.snapshots.forEach(([key, data]) => {
-        queryClient.setQueryData<Alert[]>(key, (current) =>
-          Array.isArray(current)
-            ? current.map((a) =>
-                failedSet.has(a.id) ? (data?.find((o) => o.id === a.id) ?? { ...a, acknowledged: false }) : a,
-              )
-            : current,
+      context?.snapshots.forEach(([key, before]) => {
+        const original = new Map(
+          (Array.isArray(before) ? before : (before?.alerts ?? [])).map((a) => [a.id, a] as const),
+        )
+        queryClient.setQueryData<AlertsCache>(key, (current) =>
+          mapAlerts(current, (a) => (failedSet.has(a.id) ? (original.get(a.id) ?? { ...a, acknowledged: false }) : a)),
         )
       })
       notify.error(`${failed.length} of ${total} alerts could not be acknowledged and are still open.`)

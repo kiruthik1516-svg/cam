@@ -29,6 +29,7 @@ import {
   StatusBadge,
 } from '@/components/dashboard/shared'
 import { AlertTriageList } from '../alert-triage-list'
+import { useAttentionAlerts } from '@/lib/use-attention-alerts'
 import { useRealtimeInterval } from '@/lib/realtime/use-realtime-interval'
 import { formatTime, formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -148,9 +149,9 @@ export function LiveAlertsAndDetectionsTab() {
 
   const mergedAlerts = alerts
 
-  const criticalCount = useMemo(() => mergedAlerts.filter((a) => a.severity === 'critical' && !a.acknowledged).length, [mergedAlerts])
-  const highCount = useMemo(() => mergedAlerts.filter((a) => a.severity === 'high' && !a.acknowledged).length, [mergedAlerts])
-  const mediumCount = useMemo(() => mergedAlerts.filter((a) => a.severity === 'medium' && !a.acknowledged).length, [mergedAlerts])
+  // Open critical/high straight from the server's filtered query (not "within the newest 50").
+  const attention = useAttentionAlerts()
+  const criticalCount = attention.critical
 
   // Base episodes respecting transient noise filter
   const baseEpisodes = useMemo(() => {
@@ -284,9 +285,18 @@ export function LiveAlertsAndDetectionsTab() {
             <div>
               <p className="text-[11px] font-mono text-muted-foreground uppercase">Open Critical + High</p>
               <p className="text-xl font-bold font-mono text-foreground mt-0.5">
-                {criticalCount + highCount}
+                {attention.query.isError && !attention.query.data ? (
+                  '—'
+                ) : (
+                  <>
+                    {attention.critical + attention.high}
+                    {attention.truncated ? '+' : ''}
+                  </>
+                )}
                 <span className="text-xs font-normal text-muted-foreground ml-1.5 font-sans">
-                  ({criticalCount} critical · {highCount} high · {mediumCount} medium open)
+                  {attention.query.isError && !attention.query.data
+                    ? '(unavailable)'
+                    : `(${attention.critical} critical · ${attention.high} high)`}
                 </span>
               </p>
             </div>

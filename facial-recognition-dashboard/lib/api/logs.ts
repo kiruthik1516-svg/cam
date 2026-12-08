@@ -88,19 +88,37 @@ export const fetchFaceLogs = async (
   }
 }
 
-export const fetchAlerts = async (
+export interface AlertFilters {
+  /** Only these severities. Applied server-side BEFORE `limit`. */
+  severity?: Alert['severity'][]
+  /** false = only open alerts, true = only acknowledged. */
+  acknowledged?: boolean
+}
+
+export interface AlertsPage {
+  alerts: Alert[]
+  /** Alerts matching the filters, ignoring `limit`. null when the server did not say. */
+  total: number | null
+}
+
+export const fetchAlertsPage = async (
   limit: number = 50,
   source?: string,
   batchId?: string,
-): Promise<Alert[]> => {
+  filters: AlertFilters = {},
+): Promise<AlertsPage> => {
   let qs = `?limit=${encodeURIComponent(String(limit))}`
   if (source) qs += `&source=${encodeURIComponent(source)}`
   if (batchId) qs += `&batch_id=${encodeURIComponent(batchId)}`
+  if (filters.severity?.length) qs += `&severity=${encodeURIComponent(filters.severity.join(','))}`
+  if (filters.acknowledged !== undefined) qs += `&acknowledged=${filters.acknowledged ? 'true' : 'false'}`
   const response = await authFetch(`/api/alerts${qs}`)
+  const totalHeader = response.headers.get('X-Total-Count')
+  const total = totalHeader !== null && totalHeader !== '' && !Number.isNaN(Number(totalHeader)) ? Number(totalHeader) : null
   const raw = await handleResponse<any>(response)
   try {
     const arr = Array.isArray(raw) ? raw : raw?.alerts ?? []
-    return arr
+    const alerts = arr
       .map((item: unknown) => {
         try {
           return adaptAlert(item)
@@ -110,11 +128,19 @@ export const fetchAlerts = async (
         }
       })
       .filter(Boolean) as Alert[]
+    return { alerts, total }
   } catch (e) {
     console.error('fetchAlerts adapter failed:', e)
-    return []
+    return { alerts: [], total: null }
   }
 }
+
+export const fetchAlerts = async (
+  limit: number = 50,
+  source?: string,
+  batchId?: string,
+  filters: AlertFilters = {},
+): Promise<Alert[]> => (await fetchAlertsPage(limit, source, batchId, filters)).alerts
 
 export const acknowledgeAlert = async (
   alertId: string,

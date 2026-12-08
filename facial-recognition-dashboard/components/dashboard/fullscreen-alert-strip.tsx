@@ -1,25 +1,14 @@
 'use client'
 
-import { useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { Check, TriangleAlert, WifiOff } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { fetchAlerts } from '@/lib/api'
 import { useCurrentUser } from '@/lib/auth-context'
-import { useDashboardMode } from '@/lib/mode-context'
 import { useConnectionStatus } from '@/lib/realtime/connection-store'
-import { useRealtimeInterval } from '@/lib/realtime/use-realtime-interval'
 import { useNow } from '@/lib/realtime/use-now'
 import { useAcknowledgeAlert } from '@/lib/use-acknowledge-alert'
-import { ageLabel, groupAlerts } from '@/lib/alert-triage'
+import { useAttentionAlerts } from '@/lib/use-attention-alerts'
+import { ageLabel } from '@/lib/alert-triage'
 import { cn } from '@/lib/utils'
-
-/**
- * How far back the strip looks. /api/alerts has no severity or acknowledged filter and
- * returns newest-first, so a deeper window than the sidebar's 50 is the only way an older
- * open critical stays visible behind a burst of routine (medium) sightings.
- */
-const ATTENTION_WINDOW = 200
 
 /**
  * Fullscreen CCTV removes the top nav, the alert sidebar and the connection chip, so this
@@ -31,27 +20,15 @@ const ATTENTION_WINDOW = 200
  *    "no alerts".
  */
 export function FullscreenAlertStrip({ onExit }: { onExit: () => void }) {
-  const { mode, selectedBatchId } = useDashboardMode()
   const { canEdit } = useCurrentUser()
   const connection = useConnectionStatus()
   const now = useNow()
   const ack = useAcknowledgeAlert()
-  const pollMs = useRealtimeInterval(3000, mode === 'live')
-
-  const { data, isError } = useQuery({
-    queryKey: ['alerts', mode, selectedBatchId, 'attention'],
-    queryFn: () => fetchAlerts(ATTENTION_WINDOW, mode, selectedBatchId ?? undefined),
-    refetchInterval: pollMs,
-  })
-
-  const view = useMemo(() => {
-    const open = (data ?? []).filter((a) => !a.acknowledged)
-    const critical = open.filter((a) => a.severity === 'critical')
-    const high = open.filter((a) => a.severity === 'high')
-    // Most urgent open alert: critical before high, newest first.
-    const top = groupAlerts([...critical, ...high])[0]?.latest
-    return { critical: critical.length, high: high.length, top }
-  }, [data])
+  // Open critical/high, selected server-side so none can hide behind routine alerts.
+  const { query, critical, high, top, truncated } = useAttentionAlerts()
+  const isError = query.isError
+  const view = { critical, high, top }
+  const more = truncated ? '+' : ''
 
   const linkDown = connection.state === 'stale' || connection.state === 'offline'
   const feedProblem = isError || linkDown
@@ -90,9 +67,9 @@ export function FullscreenAlertStrip({ onExit }: { onExit: () => void }) {
         )}
         {needsAttention && (
           <>
-            {view.critical > 0 && `${view.critical} critical`}
+            {view.critical > 0 && `${view.critical}${more} critical`}
             {view.critical > 0 && view.high > 0 && ' · '}
-            {view.high > 0 && `${view.high} high`} open
+            {view.high > 0 && `${view.high}${more} high`} open
           </>
         )}
         {needsAttention && view.top && (
