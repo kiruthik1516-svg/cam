@@ -66,6 +66,7 @@ import {
   Crosshair,
   ExternalLink,
 } from 'lucide-react';
+import { WidgetBoundary } from '@/components/ui/widget-boundary'
 
 export function CctvAuditPanel() {
   const queryClient = useQueryClient();
@@ -303,6 +304,8 @@ export function CctvAuditPanel() {
 
   return (
     <div className="space-y-6">
+      <WidgetBoundary name="CCTV audit" render={() => (
+      <>
       <Card className="gap-0 py-0 border-border/60 bg-card/40 backdrop-blur-xl shadow-2xl">
       <CardHeader className="border-b border-border/60 py-4 px-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-start gap-3">
@@ -1575,10 +1578,14 @@ export function CctvAuditPanel() {
         )}
       </CardContent>
     </Card>
+      </>
+      )} />
 
     {/* ========================================================================= */}
     {/* ENGINE V2 OPERATIONAL INCIDENTS & IN-BROWSER 3K EVIDENCE PLAYER           */}
     {/* ========================================================================= */}
+    <WidgetBoundary name="Operational incidents" render={() => (
+    <>
     <Card className="bg-card/40 border-border/70 backdrop-blur-xl shadow-xl">
       <CardHeader className="pb-3 border-b border-border/40">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -1781,10 +1788,14 @@ export function CctvAuditPanel() {
         )}
       </CardContent>
     </Card>
+    </>
+    )} />
 
     {/* ========================================================================= */}
     {/* DECOUPLED BACKGROUND TASK QUEUE & WORKER ARCHITECTURE                     */}
     {/* ========================================================================= */}
+    <WidgetBoundary name="Engine incident evidence" render={() => (
+    <>
     <Card className="bg-card/40 border-border/70 backdrop-blur-xl shadow-xl">
       <CardHeader className="pb-3 border-b border-border/40">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -1958,6 +1969,8 @@ export function CctvAuditPanel() {
         )}
       </CardContent>
     </Card>
+    </>
+    )} />
 
     {/* Video Evidence Player Modal */}
     <HoiEvidencePlayerModal

@@ -30,6 +30,7 @@ import {
   FlaskConical,
   ShieldCheck,
 } from 'lucide-react'
+import { WidgetBoundary } from '@/components/ui/widget-boundary'
 
 interface RosterItem {
   session_id: string
@@ -264,35 +265,39 @@ export function AttendanceTab() {
       )}
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Card className="border-border bg-card/60 backdrop-blur-sm p-4">
-          <div className="text-[11px] text-muted-foreground uppercase font-semibold">Currently On-Site</div>
-          <div className={cn('text-3xl font-bold mt-1', unavailable ? 'text-muted-foreground' : 'text-emerald-400')}>
-            {unavailable ? '—' : (data?.currently_on_site ?? '—')}
-          </div>
-          <div className="text-[10px] text-emerald-400 mt-1 flex items-center gap-1">
-            <span className="size-2 rounded-full bg-emerald-400 animate-pulse" /> Live Active Headcount
-          </div>
-        </Card>
+      <WidgetBoundary name="Attendance summary tiles" render={() => (
+      <>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <Card className="border-border bg-card/60 backdrop-blur-sm p-4">
+            <div className="text-[11px] text-muted-foreground uppercase font-semibold">Currently On-Site</div>
+            <div className={cn('text-3xl font-bold mt-1', unavailable ? 'text-muted-foreground' : 'text-emerald-400')}>
+              {unavailable ? '—' : (data?.currently_on_site ?? '—')}
+            </div>
+            <div className="text-[10px] text-emerald-400 mt-1 flex items-center gap-1">
+              <span className="size-2 rounded-full bg-emerald-400 animate-pulse" /> Live Active Headcount
+            </div>
+          </Card>
 
-        <Card className="border-border bg-card/60 backdrop-blur-sm p-4">
-          <div className="text-[11px] text-muted-foreground uppercase font-semibold">Today Total Sign-Ins</div>
-          <div className="text-3xl font-bold mt-1 text-foreground">{data?.total_clocked_in_today ?? '—'}</div>
-          <div className="text-[10px] text-muted-foreground mt-1">Unique entries logged</div>
-        </Card>
+          <Card className="border-border bg-card/60 backdrop-blur-sm p-4">
+            <div className="text-[11px] text-muted-foreground uppercase font-semibold">Today Total Sign-Ins</div>
+            <div className="text-3xl font-bold mt-1 text-foreground">{data?.total_clocked_in_today ?? '—'}</div>
+            <div className="text-[10px] text-muted-foreground mt-1">Unique entries logged</div>
+          </Card>
 
-        <Card className="border-border bg-card/60 backdrop-blur-sm p-4">
-          <div className="text-[11px] text-muted-foreground uppercase font-semibold">Completed Shifts</div>
-          <div className="text-3xl font-bold mt-1 text-blue-400">{data?.total_completed_shifts_today ?? '—'}</div>
-          <div className="text-[10px] text-blue-400 mt-1">Paired exit departures</div>
-        </Card>
+          <Card className="border-border bg-card/60 backdrop-blur-sm p-4">
+            <div className="text-[11px] text-muted-foreground uppercase font-semibold">Completed Shifts</div>
+            <div className="text-3xl font-bold mt-1 text-blue-400">{data?.total_completed_shifts_today ?? '—'}</div>
+            <div className="text-[10px] text-blue-400 mt-1">Paired exit departures</div>
+          </Card>
 
-        <Card className="border-border bg-card/60 backdrop-blur-sm p-4">
-          <div className="text-[11px] text-muted-foreground uppercase font-semibold">Registered Staff</div>
-          <div className="text-3xl font-bold mt-1 text-foreground">{totalStaff ?? '—'}</div>
-          <div className="text-[10px] text-muted-foreground mt-1">Enrolled Operator Profiles</div>
-        </Card>
-      </div>
+          <Card className="border-border bg-card/60 backdrop-blur-sm p-4">
+            <div className="text-[11px] text-muted-foreground uppercase font-semibold">Registered Staff</div>
+            <div className="text-3xl font-bold mt-1 text-foreground">{totalStaff ?? '—'}</div>
+            <div className="text-[10px] text-muted-foreground mt-1">Enrolled Operator Profiles</div>
+          </Card>
+        </div>
+      </>
+      )} />
 
       {/* Simulation Sandbox Drawer (collapsible) */}
       {showSimulator && (
@@ -377,77 +382,81 @@ export function AttendanceTab() {
       </div>
 
       {/* Roster Table */}
-      <Card className="border-border bg-card/60 backdrop-blur-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left">
-            <thead className="bg-secondary/40 text-muted-foreground uppercase font-semibold border-b border-border/60">
-              <tr>
-                <th className="p-3">Operator</th>
-                <th className="p-3">Department</th>
-                <th className="p-3">Clock-In</th>
-                <th className="p-3">Clock-Out</th>
-                <th className="p-3">Duration</th>
-                <th className="p-3">Status</th>
-                <th className="p-3">Attribution Tier</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/40">
-              {loading ? (
+      <WidgetBoundary name="Attendance roster" render={() => (
+      <>
+        <Card className="border-border bg-card/60 backdrop-blur-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-secondary/40 text-muted-foreground uppercase font-semibold border-b border-border/60">
                 <tr>
-                  <td colSpan={7} className="text-center py-8 text-muted-foreground">Loading attendance roster...</td>
+                  <th className="p-3">Operator</th>
+                  <th className="p-3">Department</th>
+                  <th className="p-3">Clock-In</th>
+                  <th className="p-3">Clock-Out</th>
+                  <th className="p-3">Duration</th>
+                  <th className="p-3">Status</th>
+                  <th className="p-3">Attribution Tier</th>
                 </tr>
-              ) : (attendanceView === 'live' ? unavailable : archiveError && archiveSessions.length === 0) ? (
-                <tr>
-                  <td colSpan={7} className="text-center py-8 text-muted-foreground">Attendance records unavailable.</td>
-                </tr>
-              ) : filteredRoster.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="text-center py-8 text-muted-foreground">No attendance records logged today yet. Use the simulator above to log an entry.</td>
-                </tr>
-              ) : (
-                filteredRoster.map((item) => {
-                  const tier = TIER_BADGES[item.attribution_tier] || TIER_BADGES['UNVERIFIED']
-                  const isOnSite = item.status === 'ON_SITE'
+              </thead>
+              <tbody className="divide-y divide-border/40">
+                {loading ? (
+                  <tr>
+                    <td colSpan={7} className="text-center py-8 text-muted-foreground">Loading attendance roster...</td>
+                  </tr>
+                ) : (attendanceView === 'live' ? unavailable : archiveError && archiveSessions.length === 0) ? (
+                  <tr>
+                    <td colSpan={7} className="text-center py-8 text-muted-foreground">Attendance records unavailable.</td>
+                  </tr>
+                ) : filteredRoster.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="text-center py-8 text-muted-foreground">No attendance records logged today yet. Use the simulator above to log an entry.</td>
+                  </tr>
+                ) : (
+                  filteredRoster.map((item) => {
+                    const tier = TIER_BADGES[item.attribution_tier] || TIER_BADGES['UNVERIFIED']
+                    const isOnSite = item.status === 'ON_SITE'
 
-                  return (
-                    <tr key={item.session_id} className="hover:bg-secondary/20 transition-colors">
-                      <td className="p-3 font-medium text-foreground">
-                        <div>{item.operator_name}</div>
-                        <div className="text-[10px] text-muted-foreground font-mono">{item.subject_id}</div>
-                      </td>
-                      <td className="p-3 text-muted-foreground">{item.department}</td>
-                      <td className="p-3 font-mono font-medium">{item.clock_in_time}</td>
-                      <td className="p-3 font-mono">
-                        {item.clock_out_time || <span className="text-emerald-400 italic">Active On-Site</span>}
-                      </td>
-                      <td className="p-3 font-mono">
-                        {isOnSite ? 'In Progress' : `${item.duration_minutes} min`}
-                      </td>
-                      <td className="p-3">
-                        <Badge
-                          variant="outline"
-                          className={`text-[10px] py-0 h-4 border ${
-                            isOnSite
-                              ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                              : 'bg-blue-500/15 text-blue-400 border-blue-500/30'
-                          }`}
-                        >
-                          {isOnSite ? 'On Site' : 'Departed'}
-                        </Badge>
-                      </td>
-                      <td className="p-3">
-                        <Badge variant="outline" className={`text-[10px] py-0 h-4 border ${tier.className}`}>
-                          {tier.label}
-                        </Badge>
-                      </td>
-                    </tr>
-                  )
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+                    return (
+                      <tr key={item.session_id} className="hover:bg-secondary/20 transition-colors">
+                        <td className="p-3 font-medium text-foreground">
+                          <div>{item.operator_name}</div>
+                          <div className="text-[10px] text-muted-foreground font-mono">{item.subject_id}</div>
+                        </td>
+                        <td className="p-3 text-muted-foreground">{item.department}</td>
+                        <td className="p-3 font-mono font-medium">{item.clock_in_time}</td>
+                        <td className="p-3 font-mono">
+                          {item.clock_out_time || <span className="text-emerald-400 italic">Active On-Site</span>}
+                        </td>
+                        <td className="p-3 font-mono">
+                          {isOnSite ? 'In Progress' : `${item.duration_minutes} min`}
+                        </td>
+                        <td className="p-3">
+                          <Badge
+                            variant="outline"
+                            className={`text-[10px] py-0 h-4 border ${
+                              isOnSite
+                                ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                                : 'bg-blue-500/15 text-blue-400 border-blue-500/30'
+                            }`}
+                          >
+                            {isOnSite ? 'On Site' : 'Departed'}
+                          </Badge>
+                        </td>
+                        <td className="p-3">
+                          <Badge variant="outline" className={`text-[10px] py-0 h-4 border ${tier.className}`}>
+                            {tier.label}
+                          </Badge>
+                        </td>
+                      </tr>
+                    )
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      </>
+      )} />
     </div>
   )
 }

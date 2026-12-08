@@ -20,6 +20,7 @@ import {
 import { useCurrentUser } from '@/lib/auth-context'
 import { CAMERA_STATUS_POLL_MS } from '@/lib/realtime/use-realtime-interval'
 import { AccessControlPanel } from '@/components/dashboard/access-control-panel'
+import { WidgetBoundary } from '@/components/ui/widget-boundary'
 
 const statusMeta: Record<
   CameraStatus,
@@ -344,11 +345,17 @@ export function SystemTab() {
 
       {activeSection === 'infrastructure' ? (
         <div className="flex flex-col gap-4">
-          <CameraGrid onConfigure={(cam) => setConfiguredCamera(cam)} />
-          <NodeHealthPanel />
+          <WidgetBoundary name="Camera grid">
+            <CameraGrid onConfigure={(cam) => setConfiguredCamera(cam)} />
+          </WidgetBoundary>
+          <WidgetBoundary name="Edge node health">
+            <NodeHealthPanel />
+          </WidgetBoundary>
         </div>
       ) : (
-        <AccessControlPanel />
+        <WidgetBoundary name="Access control">
+          <AccessControlPanel />
+        </WidgetBoundary>
       )}
     </div>
   )

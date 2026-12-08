@@ -25,8 +25,21 @@ import { cn } from '@/lib/utils'
 
 export type WidgetBoundaryVariant = 'widget' | 'tab'
 
+/**
+ * An error boundary only catches errors thrown by components rendered *inside* it.
+ * JSX written inline in a parent component is evaluated by the parent, so an error
+ * in it (a bad .map, a throwing formatter) would bypass the boundary and fail the
+ * whole parent. Passing that JSX as `render` evaluates it in this child component,
+ * i.e. inside the boundary. `render` must not call hooks.
+ */
+function Deferred({ render }: { render: () => ReactNode }) {
+  return <>{render()}</>
+}
+
 interface Props {
   children?: ReactNode
+  /** Inline JSX, evaluated inside the boundary (see Deferred). Use instead of children. */
+  render?: () => ReactNode
   /** Shown in the fallback and attached to the error report. */
   name?: string
   variant?: WidgetBoundaryVariant
@@ -81,7 +94,9 @@ export class WidgetBoundary extends Component<Props, State> {
 
   render() {
     const { error } = this.state
-    if (!error) return this.props.children
+    if (!error) {
+      return this.props.render ? <Deferred render={this.props.render} /> : this.props.children
+    }
     if (isFrameworkSignal(error)) throw error
 
     const { fallback, name, variant = 'widget' } = this.props

@@ -282,7 +282,8 @@ export function LiveAlertsAndDetectionsTab() {
   return (
     <div className="flex flex-col gap-4 p-4 max-w-[1720px] mx-auto">
       {/* Top Telemetry / KPI Summary Bar */}
-      <WidgetBoundary name="Summary tiles" resetKeys={[mode, selectedBatchId]}>
+      <WidgetBoundary name="Summary tiles" resetKeys={[mode, selectedBatchId]} render={() => (
+      <>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="border-border/60 bg-card/60 backdrop-blur-sm">
           <CardContent className="p-3.5 flex items-center justify-between">
@@ -354,13 +355,15 @@ export function LiveAlertsAndDetectionsTab() {
           </CardContent>
         </Card>
       </div>
-      </WidgetBoundary>
+      </>
+      )} />
 
       {/* Main Dual-Column Content */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Left Column: Real-Time Alerts Feed (4 cols) */}
         <div className="lg:col-span-4 flex flex-col gap-3">
-          <WidgetBoundary name="Active Sentry Alerts" resetKeys={[mode, selectedBatchId]}>
+          <WidgetBoundary name="Active Sentry Alerts" resetKeys={[mode, selectedBatchId]} render={() => (
+          <>
           <Card className="border-border/80 bg-card/80 flex-1 flex flex-col">
             <CardHeader className="p-3.5 border-b border-border/60 pb-3">
               <div className="flex items-center justify-between">
@@ -430,12 +433,14 @@ export function LiveAlertsAndDetectionsTab() {
               </div>
             </CardContent>
           </Card>
-          </WidgetBoundary>
+          </>
+          )} />
         </div>
 
         {/* Right Column: Historical / Live Detection Audit Ledger (8 cols) */}
         <div className="lg:col-span-8 flex flex-col gap-3">
-          <WidgetBoundary name="Detections ledger" resetKeys={[mode, selectedBatchId]}>
+          <WidgetBoundary name="Detections ledger" resetKeys={[mode, selectedBatchId]} render={() => (
+          <>
           <Card className="border-border/80 bg-card/80 flex flex-col">
             <CardHeader className="p-3.5 border-b border-border/60 pb-3 flex flex-col gap-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -861,7 +866,8 @@ export function LiveAlertsAndDetectionsTab() {
               </div>
             </div>
           </Card>
-          </WidgetBoundary>
+          </>
+          )} />
         </div>
       </div>
 

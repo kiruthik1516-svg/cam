@@ -68,6 +68,7 @@ import {
   UsersRound,
   X,
 } from 'lucide-react'
+import { WidgetBoundary } from '@/components/ui/widget-boundary'
 
 const embeddingMeta: Record<
   EmbeddingStatus,
@@ -1539,7 +1540,7 @@ export function ProfilesTab() {
           </Button>
         </div>
 
-        {view === 'unregistered' ? <UnregisteredVectorsPanel profiles={profiles} /> : <Card className="gap-0 py-0">
+        {view === 'unregistered' ? <WidgetBoundary name="Unregistered vectors" resetKeys={[mode]}><UnregisteredVectorsPanel profiles={profiles} /></WidgetBoundary> : <WidgetBoundary name="Enrolled directory" resetKeys={[mode]} render={() => <Card className="gap-0 py-0">
           <CardHeader className="border-b border-border py-3">
             <SectionHeading
               icon={UsersRound}
@@ -1609,8 +1610,7 @@ export function ProfilesTab() {
           <CardContent className="p-4">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 2xl:grid-cols-5">
               {filtered.map((p) => (
-                <ProfileCard
-                  key={p.id}
+                <WidgetBoundary key={p.id} name={`Profile ${p.name}`}><ProfileCard
                   profile={p}
                   addingPhotos={addPhotosMutation.isPending}
                   onAddPhotos={(files) => addPhotosMutation.mutate({ profileId: p.id, files })}
@@ -1633,14 +1633,14 @@ export function ProfilesTab() {
                     })
                     if (ok) deleteMutation.mutate(p.id)
                   }}
-                />
+                /></WidgetBoundary>
               ))}
             </div>
           </CardContent>
-        </Card>}
+        </Card>} />}
       </div>
 
-      {showDedupPanel && <DedupPanel mode={mode} />}
+      {showDedupPanel && <WidgetBoundary name="Deduplication" resetKeys={[mode]}><DedupPanel mode={mode} /></WidgetBoundary>}
     </div>
   )
 }

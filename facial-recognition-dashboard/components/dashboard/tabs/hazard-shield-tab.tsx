@@ -36,6 +36,7 @@ import { useCurrentUser } from '@/lib/auth-context'
 import { FeedErrorNotice } from '../shared'
 import { DataFreshness } from '../data-freshness'
 import type { Camera } from '@/lib/types'
+import { WidgetBoundary } from '@/components/ui/widget-boundary'
 
 interface MonitoredZone {
   zone_id: string
@@ -246,84 +247,88 @@ export function HazardShieldTab() {
       )}
 
       {/* KPI Stats Overview */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="border-border/40 bg-card/60 backdrop-blur">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Sanitary Compliance</CardTitle>
-            <ShieldCheck className="h-4 w-4 text-emerald-500" />
-          </CardHeader>
-          <CardContent>
-            {/* No invented numbers: with no data this is unknown, not 100%. */}
-            <div className={`text-2xl font-bold ${summary ? 'text-emerald-500' : 'text-muted-foreground'}`}>
-              {summary?.kpis?.sanitary_compliance_pct !== undefined && summary?.kpis?.sanitary_compliance_pct !== null
-                ? `${Number(summary.kpis.sanitary_compliance_pct).toFixed(1)}%`
-                : '—'}
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              {!summary
-                ? loading
-                  ? 'Loading…'
-                  : 'Unknown — data unavailable'
-                : summary.kpis?.active_alerts_count
-                  ? 'Action required on active sightings'
-                  : 'Zero active infestation incidents'}
-            </p>
-          </CardContent>
-        </Card>
+      <WidgetBoundary name="Hazard summary tiles" render={() => (
+      <>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <Card className="border-border/40 bg-card/60 backdrop-blur">
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-sm font-medium">Sanitary Compliance</CardTitle>
+              <ShieldCheck className="h-4 w-4 text-emerald-500" />
+            </CardHeader>
+            <CardContent>
+              {/* No invented numbers: with no data this is unknown, not 100%. */}
+              <div className={`text-2xl font-bold ${summary ? 'text-emerald-500' : 'text-muted-foreground'}`}>
+                {summary?.kpis?.sanitary_compliance_pct !== undefined && summary?.kpis?.sanitary_compliance_pct !== null
+                  ? `${Number(summary.kpis.sanitary_compliance_pct).toFixed(1)}%`
+                  : '—'}
+              </div>
+              <p className="text-xs text-muted-foreground mt-1">
+                {!summary
+                  ? loading
+                    ? 'Loading…'
+                    : 'Unknown — data unavailable'
+                  : summary.kpis?.active_alerts_count
+                    ? 'Action required on active sightings'
+                    : 'Zero active infestation incidents'}
+              </p>
+            </CardContent>
+          </Card>
 
-        <Card className="border-border/40 bg-card/60 backdrop-blur">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Monitored Zones</CardTitle>
-            <Radio className="h-4 w-4 text-blue-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">
-              {summary?.monitored_zones ? summary.monitored_zones.length : (summary?.kpis?.monitored_zones_count ?? '—')}
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              High-res native cropper active
-            </p>
-          </CardContent>
-        </Card>
+          <Card className="border-border/40 bg-card/60 backdrop-blur">
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-sm font-medium">Monitored Zones</CardTitle>
+              <Radio className="h-4 w-4 text-blue-500" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">
+                {summary?.monitored_zones ? summary.monitored_zones.length : (summary?.kpis?.monitored_zones_count ?? '—')}
+              </div>
+              <p className="text-xs text-muted-foreground mt-1">
+                High-res native cropper active
+              </p>
+            </CardContent>
+          </Card>
 
-        <Card className="border-border/40 bg-card/60 backdrop-blur">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Active Alerts</CardTitle>
-            <AlertTriangle className={`h-4 w-4 ${summary?.kpis.active_alerts_count ? 'text-rose-500 animate-pulse' : 'text-muted-foreground'}`} />
-          </CardHeader>
-          <CardContent>
-            <div className={`text-2xl font-bold ${summary?.kpis.active_alerts_count ? 'text-rose-500' : ''}`}>
-              {summary ? (summary.kpis.active_alerts_count ?? 0) : '—'}
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              {!summary
-                ? loading
-                  ? 'Loading…'
-                  : 'Unknown — data unavailable'
-                : summary.kpis.active_alerts_count
-                  ? 'Requires immediate action'
-                  : stale
-                    ? 'None at last update'
-                    : 'Perimeter nominal'}
-            </p>
-          </CardContent>
-        </Card>
+          <Card className="border-border/40 bg-card/60 backdrop-blur">
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-sm font-medium">Active Alerts</CardTitle>
+              <AlertTriangle className={`h-4 w-4 ${summary?.kpis.active_alerts_count ? 'text-rose-500 animate-pulse' : 'text-muted-foreground'}`} />
+            </CardHeader>
+            <CardContent>
+              <div className={`text-2xl font-bold ${summary?.kpis.active_alerts_count ? 'text-rose-500' : ''}`}>
+                {summary ? (summary.kpis.active_alerts_count ?? 0) : '—'}
+              </div>
+              <p className="text-xs text-muted-foreground mt-1">
+                {!summary
+                  ? loading
+                    ? 'Loading…'
+                    : 'Unknown — data unavailable'
+                  : summary.kpis.active_alerts_count
+                    ? 'Requires immediate action'
+                    : stale
+                      ? 'None at last update'
+                      : 'Perimeter nominal'}
+              </p>
+            </CardContent>
+          </Card>
 
-        <Card className="border-border/40 bg-card/60 backdrop-blur">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">30-Day Sightings</CardTitle>
-            <Bug className="h-4 w-4 text-amber-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">
-              {summary ? (summary.kpis?.sightings_30d_count ?? 0) : '—'}
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              Confirmed via temporal gate
-            </p>
-          </CardContent>
-        </Card>
-      </div>
+          <Card className="border-border/40 bg-card/60 backdrop-blur">
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-sm font-medium">30-Day Sightings</CardTitle>
+              <Bug className="h-4 w-4 text-amber-500" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">
+                {summary ? (summary.kpis?.sightings_30d_count ?? 0) : '—'}
+              </div>
+              <p className="text-xs text-muted-foreground mt-1">
+                Confirmed via temporal gate
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+      </>
+      )} />
 
       {/* Collapsible Simulator Quick Action Toolbar */}
       {showSimulator && (
@@ -375,132 +380,140 @@ export function HazardShieldTab() {
       )}
 
       {/* Monitored Zones Grid */}
-      <div>
-        <h3 className="text-lg font-semibold mb-3 flex items-center gap-2">
-          <Radio className="h-5 w-5 text-blue-500" />
-          Active Shield Zones & Schedules
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {summary?.monitored_zones.map((zone) => (
-            <Card key={zone.zone_id} className="border-border/40 bg-card/40">
-              <CardHeader className="pb-2">
-                <div className="flex items-center justify-between">
-                  <Badge variant={zone.severity === 'CRITICAL' ? 'destructive' : 'secondary'} className="text-[10px]">
-                    {zone.severity}
-                  </Badge>
-                  <span className="text-xs text-muted-foreground font-mono">{zone.zone_id}</span>
-                </div>
-                <CardTitle className="text-base mt-2">{zone.name}</CardTitle>
-                <CardDescription className="text-xs font-mono">
-                  Type: {zone.zone_type}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-2 text-xs">
-                <div className="flex items-center justify-between py-1 border-t border-border/20">
-                  <span className="text-muted-foreground flex items-center gap-1">
-                    <Clock className="h-3 w-3" /> Schedule:
-                  </span>
-                  <span className="font-semibold text-foreground">
-                    {Array.isArray(zone.schedule) ? `${zone.schedule[0]} - ${zone.schedule[1]}` : zone.schedule}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between py-1 border-t border-border/20">
-                  <span className="text-muted-foreground flex items-center gap-1">
-                    <Bug className="h-3 w-3" /> Target Species:
-                  </span>
-                  <div className="flex gap-1">
-                    {zone.target_species.map((sp) => (
-                      <span key={sp} title={sp} className="cursor-default">
-                        {SPECIES_ICONS[sp] || '⚠️'}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <div className="flex items-center justify-between py-1 border-t border-border/20">
-                  <span className="text-muted-foreground">Cropper Engine:</span>
-                  <Badge variant="outline" className="text-[10px] text-emerald-400 border-emerald-500/30">
-                    Native 3K BBox Crop
-                  </Badge>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      </div>
-
-      {/* Forensic Incidents Feed */}
-      <div>
-        <h3 className="text-lg font-semibold mb-3 flex items-center gap-2">
-          <Eye className="h-5 w-5 text-amber-500" />
-          Confirmed Forensic Sightings & Cryptographic Proof
-        </h3>
-
-        {summary?.recent_incidents && summary.recent_incidents.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {summary.recent_incidents.slice(-6).reverse().map((inc) => (
-              <Card
-                key={inc.incident_id}
-                className="overflow-hidden border-border/40 hover:border-amber-500/40 transition-colors cursor-pointer"
-                onClick={() => setSelectedIncident(inc)}
-              >
-                <div className="relative aspect-video bg-muted overflow-hidden">
-                  <img
-                    src={mediaUrl(`/api/sentinel/hazards/evidence/${encodeURIComponent(inc.native_crop_file)}`)}
-                    alt={inc.species}
-                    className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
-                    onError={(e) => {
-                      // Fallback placeholder
-                      (e.target as HTMLImageElement).src = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200"><rect fill="%23222" width="300" height="200"/><text fill="%23888" x="50%" y="50%" text-anchor="middle" dominant-baseline="middle" font-family="sans-serif">Native Crop Preview</text></svg>'
-                    }}
-                  />
-                  <div className="absolute top-2 left-2 flex gap-1">
-                    <Badge variant="destructive" className="text-[10px] uppercase font-bold">
-                      {inc.species}
+      <WidgetBoundary name="Shield zones" render={() => (
+      <>
+        <div>
+          <h3 className="text-lg font-semibold mb-3 flex items-center gap-2">
+            <Radio className="h-5 w-5 text-blue-500" />
+            Active Shield Zones & Schedules
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {summary?.monitored_zones.map((zone) => (
+              <Card key={zone.zone_id} className="border-border/40 bg-card/40">
+                <CardHeader className="pb-2">
+                  <div className="flex items-center justify-between">
+                    <Badge variant={zone.severity === 'CRITICAL' ? 'destructive' : 'secondary'} className="text-[10px]">
+                      {zone.severity}
                     </Badge>
-                    <Badge variant="secondary" className="text-[10px] bg-black/60 backdrop-blur">
-                      {(inc.confidence * 100).toFixed(0)}% Conf
-                    </Badge>
+                    <span className="text-xs text-muted-foreground font-mono">{zone.zone_id}</span>
                   </div>
-                  <div className="absolute bottom-2 right-2">
-                    <Badge variant="outline" className="text-[10px] bg-black/70 border-white/20 text-white font-mono">
-                      {inc.patch_dimensions}
-                    </Badge>
-                  </div>
-                </div>
-
-                <CardContent className="p-3 space-y-2 text-xs">
-                  <div className="flex items-center justify-between font-semibold">
-                    <span className="truncate">{inc.zone_name}</span>
-                    <span className="text-muted-foreground font-mono text-[10px]">
-                      {new Date(inc.timestamp).toLocaleTimeString()}
+                  <CardTitle className="text-base mt-2">{zone.name}</CardTitle>
+                  <CardDescription className="text-xs font-mono">
+                    Type: {zone.zone_type}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-2 text-xs">
+                  <div className="flex items-center justify-between py-1 border-t border-border/20">
+                    <span className="text-muted-foreground flex items-center gap-1">
+                      <Clock className="h-3 w-3" /> Schedule:
+                    </span>
+                    <span className="font-semibold text-foreground">
+                      {Array.isArray(zone.schedule) ? `${zone.schedule[0]} - ${zone.schedule[1]}` : zone.schedule}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-muted-foreground">
-                    <span className="flex items-center gap-1 font-mono text-[10px]">
-                      <FileCheck className="h-3 w-3 text-emerald-400" />
-                      SHA: {inc.sha256_hash.substring(0, 10)}...
+                  <div className="flex items-center justify-between py-1 border-t border-border/20">
+                    <span className="text-muted-foreground flex items-center gap-1">
+                      <Bug className="h-3 w-3" /> Target Species:
                     </span>
-                    <Button variant="ghost" size="sm" className="h-6 px-2 text-xs gap-1">
-                      <Maximize2 className="h-3 w-3" /> Inspect
-                    </Button>
+                    <div className="flex gap-1">
+                      {zone.target_species.map((sp) => (
+                        <span key={sp} title={sp} className="cursor-default">
+                          {SPECIES_ICONS[sp] || '⚠️'}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between py-1 border-t border-border/20">
+                    <span className="text-muted-foreground">Cropper Engine:</span>
+                    <Badge variant="outline" className="text-[10px] text-emerald-400 border-emerald-500/30">
+                      Native 3K BBox Crop
+                    </Badge>
                   </div>
                 </CardContent>
               </Card>
             ))}
           </div>
-        ) : !summary ? (
-          <Card className="p-8 text-center text-muted-foreground">
-            <p>{loading ? 'Loading incidents…' : 'Incident feed unavailable — cannot confirm the facility is clear.'}</p>
-          </Card>
-        ) : (
-          <Card className="p-8 text-center text-muted-foreground">
-            <CheckCircle2 className="h-8 w-8 mx-auto mb-2 text-emerald-500" />
-            <p>
-              No pest or perimeter incidents recorded{stale ? ' as of the last update' : ''}. Facility operates at 100% nominal sanitary status.
-            </p>
-          </Card>
-        )}
-      </div>
+        </div>
+      </>
+      )} />
+
+      {/* Forensic Incidents Feed */}
+      <WidgetBoundary name="Forensic incident feed" render={() => (
+      <>
+        <div>
+          <h3 className="text-lg font-semibold mb-3 flex items-center gap-2">
+            <Eye className="h-5 w-5 text-amber-500" />
+            Confirmed Forensic Sightings & Cryptographic Proof
+          </h3>
+
+          {summary?.recent_incidents && summary.recent_incidents.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {summary.recent_incidents.slice(-6).reverse().map((inc) => (
+                <Card
+                  key={inc.incident_id}
+                  className="overflow-hidden border-border/40 hover:border-amber-500/40 transition-colors cursor-pointer"
+                  onClick={() => setSelectedIncident(inc)}
+                >
+                  <div className="relative aspect-video bg-muted overflow-hidden">
+                    <img
+                      src={mediaUrl(`/api/sentinel/hazards/evidence/${encodeURIComponent(inc.native_crop_file)}`)}
+                      alt={inc.species}
+                      className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+                      onError={(e) => {
+                        // Fallback placeholder
+                        (e.target as HTMLImageElement).src = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200"><rect fill="%23222" width="300" height="200"/><text fill="%23888" x="50%" y="50%" text-anchor="middle" dominant-baseline="middle" font-family="sans-serif">Native Crop Preview</text></svg>'
+                      }}
+                    />
+                    <div className="absolute top-2 left-2 flex gap-1">
+                      <Badge variant="destructive" className="text-[10px] uppercase font-bold">
+                        {inc.species}
+                      </Badge>
+                      <Badge variant="secondary" className="text-[10px] bg-black/60 backdrop-blur">
+                        {(inc.confidence * 100).toFixed(0)}% Conf
+                      </Badge>
+                    </div>
+                    <div className="absolute bottom-2 right-2">
+                      <Badge variant="outline" className="text-[10px] bg-black/70 border-white/20 text-white font-mono">
+                        {inc.patch_dimensions}
+                      </Badge>
+                    </div>
+                  </div>
+
+                  <CardContent className="p-3 space-y-2 text-xs">
+                    <div className="flex items-center justify-between font-semibold">
+                      <span className="truncate">{inc.zone_name}</span>
+                      <span className="text-muted-foreground font-mono text-[10px]">
+                        {new Date(inc.timestamp).toLocaleTimeString()}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-muted-foreground">
+                      <span className="flex items-center gap-1 font-mono text-[10px]">
+                        <FileCheck className="h-3 w-3 text-emerald-400" />
+                        SHA: {inc.sha256_hash.substring(0, 10)}...
+                      </span>
+                      <Button variant="ghost" size="sm" className="h-6 px-2 text-xs gap-1">
+                        <Maximize2 className="h-3 w-3" /> Inspect
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          ) : !summary ? (
+            <Card className="p-8 text-center text-muted-foreground">
+              <p>{loading ? 'Loading incidents…' : 'Incident feed unavailable — cannot confirm the facility is clear.'}</p>
+            </Card>
+          ) : (
+            <Card className="p-8 text-center text-muted-foreground">
+              <CheckCircle2 className="h-8 w-8 mx-auto mb-2 text-emerald-500" />
+              <p>
+                No pest or perimeter incidents recorded{stale ? ' as of the last update' : ''}. Facility operates at 100% nominal sanitary status.
+              </p>
+            </Card>
+          )}
+        </div>
+      </>
+      )} />
 
       {/* Forensic Inspection Modal Dialog */}
       {selectedIncident && (

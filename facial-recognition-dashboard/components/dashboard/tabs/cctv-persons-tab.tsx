@@ -64,6 +64,7 @@ import {
 import { LineageDrawer } from '@/components/dashboard/lineage-drawer'
 import { SubjectDossierDrawer } from '@/components/dashboard/subject-dossier-drawer'
 import { SuggestionsPanel } from '@/components/dashboard/suggestions-panel'
+import { WidgetBoundary } from '@/components/ui/widget-boundary'
 
 const PAGE_SIZE = 12
 
@@ -566,93 +567,103 @@ export function CctvPersonsTab({
       )}
 
       {/* KPI Stats */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Card className="p-4 bg-card/60 border-border">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">Unique Persons</span>
-            <Users className="size-4 text-primary" />
-          </div>
-          <p className="mt-2 text-2xl font-bold tracking-tight text-foreground">{stats.uniquePersonsCount}</p>
-          <span className="text-[11px] text-muted-foreground">
-            Consolidated from {stats.totalSightings} frame detections
-          </span>
-        </Card>
+      <WidgetBoundary name="Persons summary tiles" resetKeys={[selectedBatchId]} render={() => (
+      <>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Card className="p-4 bg-card/60 border-border">
+            <div className="flex items-center justify-between text-muted-foreground">
+              <span className="text-xs font-medium">Unique Persons</span>
+              <Users className="size-4 text-primary" />
+            </div>
+            <p className="mt-2 text-2xl font-bold tracking-tight text-foreground">{stats.uniquePersonsCount}</p>
+            <span className="text-[11px] text-muted-foreground">
+              Consolidated from {stats.totalSightings} frame detections
+            </span>
+          </Card>
 
-        <Card className="p-4 bg-card/60 border-border">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">Recognized Staff / VIP</span>
-            <UserCheck className="size-4 text-emerald-400" />
-          </div>
-          <p className="mt-2 text-2xl font-bold tracking-tight text-emerald-400">{stats.uniqueRecognized}</p>
-          <span className="text-[11px] text-muted-foreground">
-            Matched with live enrolled profiles
-          </span>
-        </Card>
+          <Card className="p-4 bg-card/60 border-border">
+            <div className="flex items-center justify-between text-muted-foreground">
+              <span className="text-xs font-medium">Recognized Staff / VIP</span>
+              <UserCheck className="size-4 text-emerald-400" />
+            </div>
+            <p className="mt-2 text-2xl font-bold tracking-tight text-emerald-400">{stats.uniqueRecognized}</p>
+            <span className="text-[11px] text-muted-foreground">
+              Matched with live enrolled profiles
+            </span>
+          </Card>
 
-        <Card className="p-4 bg-card/60 border-border">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">Unregistered Subjects</span>
-            <ScanFace className="size-4 text-amber-400" />
-          </div>
-          <p className="mt-2 text-2xl font-bold tracking-tight text-amber-400">{stats.uniqueUnregistered}</p>
-          <span className="text-[11px] text-muted-foreground">
-            Clustered as Person 1..{stats.uniqueUnregistered || 0}
-          </span>
-        </Card>
+          <Card className="p-4 bg-card/60 border-border">
+            <div className="flex items-center justify-between text-muted-foreground">
+              <span className="text-xs font-medium">Unregistered Subjects</span>
+              <ScanFace className="size-4 text-amber-400" />
+            </div>
+            <p className="mt-2 text-2xl font-bold tracking-tight text-amber-400">{stats.uniqueUnregistered}</p>
+            <span className="text-[11px] text-muted-foreground">
+              Clustered as Person 1..{stats.uniqueUnregistered || 0}
+            </span>
+          </Card>
 
-        <Card className="p-4 bg-card/60 border-border">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">Security Alerts</span>
-            <AlertTriangle className="size-4 text-destructive" />
-          </div>
-          <p className="mt-2 text-2xl font-bold tracking-tight text-destructive">{stats.flaggedCount}</p>
-          <span className="text-[11px] text-muted-foreground">
-            Watchlist / Blacklist footage hits
-          </span>
-        </Card>
-      </div>
+          <Card className="p-4 bg-card/60 border-border">
+            <div className="flex items-center justify-between text-muted-foreground">
+              <span className="text-xs font-medium">Security Alerts</span>
+              <AlertTriangle className="size-4 text-destructive" />
+            </div>
+            <p className="mt-2 text-2xl font-bold tracking-tight text-destructive">{stats.flaggedCount}</p>
+            <span className="text-[11px] text-muted-foreground">
+              Watchlist / Blacklist footage hits
+            </span>
+          </Card>
+        </div>
+      </>
+      )} />
 
       {/* Smart Suggestions — auto-surfaced similar-vector pairs for one-click merge */}
-      <SuggestionsPanel />
+      <WidgetBoundary name="Suggestions" resetKeys={[selectedBatchId]}>
+        <SuggestionsPanel />
+      </WidgetBoundary>
 
       {/* Roster Reference Comparison Panel (if toggled) */}
-      {showRosterModal && (
-        <Card className="border-cyan-500/30 bg-cyan-950/10 p-5">
-          <div className="flex items-center justify-between mb-3">
-            <div className="space-y-0.5">
-              <div className="flex items-center gap-2">
-                <Database className="size-4 text-cyan-400" />
-                <h3 className="text-sm font-semibold text-cyan-300">
-                  Enrolled Live Reference Roster (Read-Only Gallery)
-                </h3>
-                <Badge variant="outline" className="border-cyan-500/40 text-[10px] text-cyan-400">
-                  Read-Only Cross-Reference
-                </Badge>
+      <WidgetBoundary name="Live roster comparison" resetKeys={[selectedBatchId]} render={() => (
+      <>
+        {showRosterModal && (
+          <Card className="border-cyan-500/30 bg-cyan-950/10 p-5">
+            <div className="flex items-center justify-between mb-3">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <Database className="size-4 text-cyan-400" />
+                  <h3 className="text-sm font-semibold text-cyan-300">
+                    Enrolled Live Reference Roster (Read-Only Gallery)
+                  </h3>
+                  <Badge variant="outline" className="border-cyan-500/40 text-[10px] text-cyan-400">
+                    Read-Only Cross-Reference
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  This is the live system directory ({enrolledProfiles.length} profiles). The offline CCTV recognition pipeline
+                  reads vectors from this database to identify employees seen in footage, but <strong>NEVER writes or modifies</strong> these records.
+                </p>
               </div>
-              <p className="text-xs text-muted-foreground">
-                This is the live system directory ({enrolledProfiles.length} profiles). The offline CCTV recognition pipeline
-                reads vectors from this database to identify employees seen in footage, but <strong>NEVER writes or modifies</strong> these records.
-              </p>
+              <Button size="xs" variant="ghost" onClick={() => setShowRosterModal(false)}>
+                Close
+              </Button>
             </div>
-            <Button size="xs" variant="ghost" onClick={() => setShowRosterModal(false)}>
-              Close
-            </Button>
-          </div>
 
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8">
-            {enrolledProfiles.slice(0, 16).map((p) => (
-              <div
-                key={p.id}
-                className="flex flex-col items-center gap-1.5 rounded-lg border border-border bg-card/80 p-2.5 text-center text-xs shadow-xs"
-              >
-                <FaceTile tone="blue" size="md" />
-                <span className="font-medium truncate max-w-full text-foreground">{p.name}</span>
-                <span className="text-[10px] text-muted-foreground capitalize">{p.role}</span>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8">
+              {enrolledProfiles.slice(0, 16).map((p) => (
+                <div
+                  key={p.id}
+                  className="flex flex-col items-center gap-1.5 rounded-lg border border-border bg-card/80 p-2.5 text-center text-xs shadow-xs"
+                >
+                  <FaceTile tone="blue" size="md" />
+                  <span className="font-medium truncate max-w-full text-foreground">{p.name}</span>
+                  <span className="text-[10px] text-muted-foreground capitalize">{p.role}</span>
+                </div>
+              ))}
+            </div>
+          </Card>
+        )}
+      </>
+      )} />
 
       {/* Floating Selection Merge Action Bar (Appears when 1 or more persons checked) */}
       {viewMode === 'unique' && selectedPersonKeys.length > 0 && (
@@ -697,416 +708,602 @@ export function CctvPersonsTab({
       )}
 
       {/* Main Persons & Detections Table Card */}
-      <Card className="gap-0 py-0 border-border">
-        <CardHeader className="border-b border-border p-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <SectionHeading
-              icon={ScanFace}
-              title={viewMode === 'unique' ? 'Unique Detected Persons' : 'All Sighting Detections Trail'}
-              count={currentTotal}
-              description={
-                viewMode === 'unique'
-                  ? 'Each unique human face detected in the footage appears exactly once with aggregated sightings'
-                  : 'Chronological raw facial crops extracted frame-by-frame across video streams'
-              }
-            />
+      <WidgetBoundary name="Detected persons list" resetKeys={[selectedBatchId]} render={() => (
+      <>
+        <Card className="gap-0 py-0 border-border">
+          <CardHeader className="border-b border-border p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <SectionHeading
+                icon={ScanFace}
+                title={viewMode === 'unique' ? 'Unique Detected Persons' : 'All Sighting Detections Trail'}
+                count={currentTotal}
+                description={
+                  viewMode === 'unique'
+                    ? 'Each unique human face detected in the footage appears exactly once with aggregated sightings'
+                    : 'Chronological raw facial crops extracted frame-by-frame across video streams'
+                }
+              />
 
-            {/* View Mode Toggle & Search */}
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Primary View Toggle: Unique Persons vs All Sightings */}
-              <div className="flex items-center rounded-lg border border-border bg-muted/40 p-0.5">
+              {/* View Mode Toggle & Search */}
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Primary View Toggle: Unique Persons vs All Sightings */}
+                <div className="flex items-center rounded-lg border border-border bg-muted/40 p-0.5">
+                  <Button
+                    size="xs"
+                    variant={viewMode === 'unique' ? 'secondary' : 'ghost'}
+                    className={cn(
+                      'h-7 px-2.5 text-xs font-semibold transition-all',
+                      viewMode === 'unique' && 'bg-background shadow-xs text-foreground font-bold'
+                    )}
+                    onClick={() => {
+                      setViewMode('unique')
+                      setPage(0)
+                    }}
+                  >
+                    <Users className="mr-1.5 size-3.5 text-primary" />
+                    <span>Unique Persons ({uniquePersons.length})</span>
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant={viewMode === 'all' ? 'secondary' : 'ghost'}
+                    className={cn(
+                      'h-7 px-2.5 text-xs transition-all',
+                      viewMode === 'all' && 'bg-background shadow-xs text-foreground font-bold'
+                    )}
+                    onClick={() => {
+                      setViewMode('all')
+                      setPage(0)
+                    }}
+                  >
+                    <Layers className="mr-1.5 size-3.5 text-amber-400" />
+                    <span>All Sightings Trail ({rawLogs.length})</span>
+                  </Button>
+                </div>
+
+                {/* Search input */}
+                <div className="relative">
+                  <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    value={searchQuery}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value)
+                      setPage(0)
+                    }}
+                    placeholder={viewMode === 'unique' ? 'Search Person 1, camera...' : 'Search subject / camera...'}
+                    className="h-8 w-52 pl-8 text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Filter Pills & Quality Gates */}
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/40 pt-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <Button
                   size="xs"
-                  variant={viewMode === 'unique' ? 'secondary' : 'ghost'}
-                  className={cn(
-                    'h-7 px-2.5 text-xs font-semibold transition-all',
-                    viewMode === 'unique' && 'bg-background shadow-xs text-foreground font-bold'
-                  )}
+                  variant={statusFilter === 'all' ? 'secondary' : 'ghost'}
+                  className={cn('text-xs', statusFilter === 'all' && 'ring-1 ring-inset ring-border font-bold')}
                   onClick={() => {
-                    setViewMode('unique')
+                    setStatusFilter('all')
                     setPage(0)
                   }}
                 >
-                  <Users className="mr-1.5 size-3.5 text-primary" />
-                  <span>Unique Persons ({uniquePersons.length})</span>
+                  {viewMode === 'unique' ? 'All Unique Persons' : 'All Detections'}
                 </Button>
                 <Button
                   size="xs"
-                  variant={viewMode === 'all' ? 'secondary' : 'ghost'}
-                  className={cn(
-                    'h-7 px-2.5 text-xs transition-all',
-                    viewMode === 'all' && 'bg-background shadow-xs text-foreground font-bold'
-                  )}
+                  variant={statusFilter === 'recognized' ? 'secondary' : 'ghost'}
+                  className={cn('text-xs', statusFilter === 'recognized' && 'ring-1 ring-inset ring-border text-emerald-400 font-bold')}
                   onClick={() => {
-                    setViewMode('all')
+                    setStatusFilter('recognized')
                     setPage(0)
                   }}
                 >
-                  <Layers className="mr-1.5 size-3.5 text-amber-400" />
-                  <span>All Sightings Trail ({rawLogs.length})</span>
+                  <UserCheck className="mr-1 size-3 text-emerald-400" />
+                  Recognized Profiles
+                </Button>
+                <Button
+                  size="xs"
+                  variant={statusFilter === 'unknown' ? 'secondary' : 'ghost'}
+                  className={cn('text-xs', statusFilter === 'unknown' && 'ring-1 ring-inset ring-border text-amber-400 font-bold')}
+                  onClick={() => {
+                    setStatusFilter('unknown')
+                    setPage(0)
+                  }}
+                >
+                  <ScanFace className="mr-1 size-3 text-amber-400" />
+                  Unregistered (Person 1..X)
+                </Button>
+                <Button
+                  size="xs"
+                  variant={statusFilter === 'flagged' ? 'secondary' : 'ghost'}
+                  className={cn('text-xs', statusFilter === 'flagged' && 'ring-1 ring-inset ring-border text-destructive font-bold')}
+                  onClick={() => {
+                    setStatusFilter('flagged')
+                    setPage(0)
+                  }}
+                >
+                  <AlertTriangle className="mr-1 size-3 text-destructive" />
+                  Security Alerts
                 </Button>
               </div>
 
-              {/* Search input */}
-              <div className="relative">
-                <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value)
+              {/* Quality & Noise Gate Quick Toggles */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-medium text-muted-foreground mr-1">Quality Gate:</span>
+                <Button
+                  size="xs"
+                  variant={minConfidenceFilter >= 50 ? 'default' : 'outline'}
+                  className={cn(
+                    'h-6 text-[11px] gap-1 px-2 transition-all',
+                    minConfidenceFilter >= 50
+                      ? 'bg-emerald-600 text-white font-bold hover:bg-emerald-500 border-emerald-500'
+                      : 'text-muted-foreground hover:text-foreground'
+                  )}
+                  onClick={() => {
+                    setMinConfidenceFilter(minConfidenceFilter >= 50 ? 0 : 50)
                     setPage(0)
                   }}
-                  placeholder={viewMode === 'unique' ? 'Search Person 1, camera...' : 'Search subject / camera...'}
-                  className="h-8 w-52 pl-8 text-xs"
-                />
-              </div>
-            </div>
-          </div>
+                >
+                  <Sparkles className="size-3 text-emerald-300" />
+                  <span>High Conf (≥50%)</span>
+                </Button>
 
-          {/* Filter Pills & Quality Gates */}
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/40 pt-2.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button
-                size="xs"
-                variant={statusFilter === 'all' ? 'secondary' : 'ghost'}
-                className={cn('text-xs', statusFilter === 'all' && 'ring-1 ring-inset ring-border font-bold')}
-                onClick={() => {
-                  setStatusFilter('all')
-                  setPage(0)
-                }}
-              >
-                {viewMode === 'unique' ? 'All Unique Persons' : 'All Detections'}
-              </Button>
-              <Button
-                size="xs"
-                variant={statusFilter === 'recognized' ? 'secondary' : 'ghost'}
-                className={cn('text-xs', statusFilter === 'recognized' && 'ring-1 ring-inset ring-border text-emerald-400 font-bold')}
-                onClick={() => {
-                  setStatusFilter('recognized')
-                  setPage(0)
-                }}
-              >
-                <UserCheck className="mr-1 size-3 text-emerald-400" />
-                Recognized Profiles
-              </Button>
-              <Button
-                size="xs"
-                variant={statusFilter === 'unknown' ? 'secondary' : 'ghost'}
-                className={cn('text-xs', statusFilter === 'unknown' && 'ring-1 ring-inset ring-border text-amber-400 font-bold')}
-                onClick={() => {
-                  setStatusFilter('unknown')
-                  setPage(0)
-                }}
-              >
-                <ScanFace className="mr-1 size-3 text-amber-400" />
-                Unregistered (Person 1..X)
-              </Button>
-              <Button
-                size="xs"
-                variant={statusFilter === 'flagged' ? 'secondary' : 'ghost'}
-                className={cn('text-xs', statusFilter === 'flagged' && 'ring-1 ring-inset ring-border text-destructive font-bold')}
-                onClick={() => {
-                  setStatusFilter('flagged')
-                  setPage(0)
-                }}
-              >
-                <AlertTriangle className="mr-1 size-3 text-destructive" />
-                Security Alerts
-              </Button>
-            </div>
-
-            {/* Quality & Noise Gate Quick Toggles */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-medium text-muted-foreground mr-1">Quality Gate:</span>
-              <Button
-                size="xs"
-                variant={minConfidenceFilter >= 50 ? 'default' : 'outline'}
-                className={cn(
-                  'h-6 text-[11px] gap-1 px-2 transition-all',
-                  minConfidenceFilter >= 50
-                    ? 'bg-emerald-600 text-white font-bold hover:bg-emerald-500 border-emerald-500'
-                    : 'text-muted-foreground hover:text-foreground'
+                {viewMode === 'unique' && (
+                  <Button
+                    size="xs"
+                    variant={minSightingsFilter >= 2 ? 'default' : 'outline'}
+                    className={cn(
+                      'h-6 text-[11px] gap-1 px-2 transition-all',
+                      minSightingsFilter >= 2
+                        ? 'bg-cyan-600 text-white font-bold hover:bg-cyan-500 border-cyan-500'
+                        : 'text-muted-foreground hover:text-foreground'
+                    )}
+                    onClick={() => {
+                      setMinSightingsFilter(minSightingsFilter >= 2 ? 1 : 2)
+                      setPage(0)
+                    }}
+                  >
+                    <CheckCircle2 className="size-3 text-cyan-300" />
+                    <span>Verified (≥2 Sightings)</span>
+                  </Button>
                 )}
-                onClick={() => {
-                  setMinConfidenceFilter(minConfidenceFilter >= 50 ? 0 : 50)
-                  setPage(0)
-                }}
-              >
-                <Sparkles className="size-3 text-emerald-300" />
-                <span>High Conf (≥50%)</span>
-              </Button>
 
-              {viewMode === 'unique' && (
-                <Button
-                  size="xs"
-                  variant={minSightingsFilter >= 2 ? 'default' : 'outline'}
-                  className={cn(
-                    'h-6 text-[11px] gap-1 px-2 transition-all',
-                    minSightingsFilter >= 2
-                      ? 'bg-cyan-600 text-white font-bold hover:bg-cyan-500 border-cyan-500'
-                      : 'text-muted-foreground hover:text-foreground'
-                  )}
-                  onClick={() => {
-                    setMinSightingsFilter(minSightingsFilter >= 2 ? 1 : 2)
-                    setPage(0)
-                  }}
-                >
-                  <CheckCircle2 className="size-3 text-cyan-300" />
-                  <span>Verified (≥2 Sightings)</span>
-                </Button>
-              )}
+                {viewMode === 'unique' && (
+                  <Button
+                    size="xs"
+                    variant={showTransientNoise ? 'secondary' : 'ghost'}
+                    className={cn(
+                      'h-6 text-[11px] gap-1 px-2 transition-all',
+                      showTransientNoise
+                        ? 'border border-amber-500/40 text-amber-300 font-bold'
+                        : 'text-muted-foreground hover:text-foreground'
+                    )}
+                    onClick={() => {
+                      setShowTransientNoise(!showTransientNoise)
+                      setPage(0)
+                    }}
+                  >
+                    <ScanFace className="size-3 text-amber-400" />
+                    <span>{showTransientNoise ? 'Hide 1-Shot Noise' : 'Show 1-Shot Noise'}</span>
+                  </Button>
+                )}
 
-              {viewMode === 'unique' && (
-                <Button
-                  size="xs"
-                  variant={showTransientNoise ? 'secondary' : 'ghost'}
-                  className={cn(
-                    'h-6 text-[11px] gap-1 px-2 transition-all',
-                    showTransientNoise
-                      ? 'border border-amber-500/40 text-amber-300 font-bold'
-                      : 'text-muted-foreground hover:text-foreground'
-                  )}
-                  onClick={() => {
-                    setShowTransientNoise(!showTransientNoise)
-                    setPage(0)
-                  }}
-                >
-                  <ScanFace className="size-3 text-amber-400" />
-                  <span>{showTransientNoise ? 'Hide 1-Shot Noise' : 'Show 1-Shot Noise'}</span>
-                </Button>
-              )}
-
-              {(minConfidenceFilter > 0 || minSightingsFilter > 1 || showTransientNoise) && (
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  className="h-6 text-[10px] text-muted-foreground hover:text-foreground px-1.5"
-                  onClick={() => {
-                    setMinConfidenceFilter(0)
-                    setMinSightingsFilter(1)
-                    setShowTransientNoise(false)
-                    setPage(0)
-                  }}
-                >
-                  Reset
-                </Button>
-              )}
+                {(minConfidenceFilter > 0 || minSightingsFilter > 1 || showTransientNoise) && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    className="h-6 text-[10px] text-muted-foreground hover:text-foreground px-1.5"
+                    onClick={() => {
+                      setMinConfidenceFilter(0)
+                      setMinSightingsFilter(1)
+                      setShowTransientNoise(false)
+                      setPage(0)
+                    }}
+                  >
+                    Reset
+                  </Button>
+                )}
+              </div>
             </div>
-          </div>
-        </CardHeader>
+          </CardHeader>
 
-        <CardContent className="p-0">
-          {isLoading ? (
-            <div className="py-16 text-center text-sm text-muted-foreground">
-              Loading footage face extractions...
-            </div>
-          ) : currentTotal === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-center">
-              <ScanFace className="size-12 text-muted-foreground/30 mb-3" />
-              <p className="text-sm font-semibold">No Persons Ingested in Current Selection</p>
-              <p className="mt-1 max-w-md text-xs text-muted-foreground">
-                {rawLogs.length === 0
-                  ? 'Run "Ingest Face Recognition" on your footage folder in the CCTV Audit tab to extract and index faces.'
-                  : 'No persons match your current search or status filter.'}
-              </p>
-            </div>
-          ) : viewMode === 'unique' ? (
-            /* ============================================================== */
-            /* VIEW MODE: UNIQUE PERSONS (EACH FACE DISPLAYED EXACTLY ONCE)  */
-            /* ============================================================== */
-            <Table>
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  <TableHead className="w-10 pl-4">
-                    <input
-                      type="checkbox"
-                      aria-label="Select all persons on page"
-                      checked={
-                        uniqueRows.length > 0 &&
-                        uniqueRows.every((p) => selectedPersonKeys.includes(p.key))
-                      }
-                      onChange={toggleSelectAllCurrentPage}
-                      className="size-3.5 rounded border-border accent-violet-600 cursor-pointer"
-                    />
-                  </TableHead>
-                  <TableHead>Face Crop</TableHead>
-                  <TableHead>Unique Person Name</TableHead>
-                  <TableHead>Footage Camera & Source Clip</TableHead>
-                  <TableHead>Space-Time Span (IST)</TableHead>
-                  <TableHead>Peak Confidence</TableHead>
-                  <TableHead>Classification</TableHead>
-                  <TableHead className="pr-4 text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {uniqueRows.map((p) => {
-                  const best = p.bestLog
-                  const isChecked = selectedPersonKeys.includes(p.key)
-                  return (
-                    <TableRow
-                      key={p.key}
-                      className={cn(
-                        'hover:bg-muted/30 transition-colors',
-                        isChecked && 'bg-violet-950/20'
-                      )}
-                    >
-                      {/* Checkbox */}
-                      <TableCell className="w-10 pl-4">
-                        <input
-                          type="checkbox"
-                          aria-label={`Select ${p.name}`}
-                          checked={isChecked}
-                          onChange={() => togglePersonSelection(p.key)}
-                          className="size-3.5 rounded border-border accent-violet-600 cursor-pointer"
-                        />
-                      </TableCell>
+          <CardContent className="p-0">
+            {isLoading ? (
+              <div className="py-16 text-center text-sm text-muted-foreground">
+                Loading footage face extractions...
+              </div>
+            ) : currentTotal === 0 ? (
+              <div className="flex flex-col items-center justify-center py-16 text-center">
+                <ScanFace className="size-12 text-muted-foreground/30 mb-3" />
+                <p className="text-sm font-semibold">No Persons Ingested in Current Selection</p>
+                <p className="mt-1 max-w-md text-xs text-muted-foreground">
+                  {rawLogs.length === 0
+                    ? 'Run "Ingest Face Recognition" on your footage folder in the CCTV Audit tab to extract and index faces.'
+                    : 'No persons match your current search or status filter.'}
+                </p>
+              </div>
+            ) : viewMode === 'unique' ? (
+              /* ============================================================== */
+              /* VIEW MODE: UNIQUE PERSONS (EACH FACE DISPLAYED EXACTLY ONCE)  */
+              /* ============================================================== */
+              <Table>
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="w-10 pl-4">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all persons on page"
+                        checked={
+                          uniqueRows.length > 0 &&
+                          uniqueRows.every((p) => selectedPersonKeys.includes(p.key))
+                        }
+                        onChange={toggleSelectAllCurrentPage}
+                        className="size-3.5 rounded border-border accent-violet-600 cursor-pointer"
+                      />
+                    </TableHead>
+                    <TableHead>Face Crop</TableHead>
+                    <TableHead>Unique Person Name</TableHead>
+                    <TableHead>Footage Camera & Source Clip</TableHead>
+                    <TableHead>Space-Time Span (IST)</TableHead>
+                    <TableHead>Peak Confidence</TableHead>
+                    <TableHead>Classification</TableHead>
+                    <TableHead className="pr-4 text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {uniqueRows.map((p) => {
+                    const best = p.bestLog
+                    const isChecked = selectedPersonKeys.includes(p.key)
+                    return (
+                      <TableRow
+                        key={p.key}
+                        className={cn(
+                          'hover:bg-muted/30 transition-colors',
+                          isChecked && 'bg-violet-950/20'
+                        )}
+                      >
+                        {/* Checkbox */}
+                        <TableCell className="w-10 pl-4">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${p.name}`}
+                            checked={isChecked}
+                            onChange={() => togglePersonSelection(p.key)}
+                            className="size-3.5 rounded border-border accent-violet-600 cursor-pointer"
+                          />
+                        </TableCell>
 
-                      {/* Face Thumbnail */}
-                      <TableCell>
+                        {/* Face Thumbnail */}
+                        <TableCell>
+                          <div className="relative size-11 overflow-hidden rounded-md border border-border bg-black/40">
+                            {best.faceImage ? (
+                              <img
+                                src={
+                                  best.faceImage.startsWith('data:')
+                                    ? best.faceImage
+                                    : `data:image/jpeg;base64,${best.faceImage}`
+                                }
+                                alt={p.name}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <FaceTile tone={best.snapshotTone} size="md" />
+                            )}
+                          </div>
+                        </TableCell>
+
+                        {/* Unique Person Name & Sightings count */}
+                        <TableCell>
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className="font-bold text-sm text-foreground hover:text-emerald-400 cursor-pointer transition-colors"
+                                onClick={() => {
+                                  setRenameTargetPerson(p)
+                                  setCustomNameInput(p.name)
+                                }}
+                                title="Click to rename or assign to enrolled profile"
+                              >
+                                {p.name}
+                              </span>
+                              <button
+                                type="button"
+                                className="text-muted-foreground/60 hover:text-emerald-400 transition-colors p-0.5 rounded hover:bg-muted"
+                                onClick={() => {
+                                  setRenameTargetPerson(p)
+                                  setCustomNameInput(p.name)
+                                }}
+                                title="Edit name or assign profile"
+                              >
+                                <Edit3 className="size-3" />
+                              </button>
+                              {p.role && <RoleBadge role={p.role} />}
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <Badge
+                                variant="secondary"
+                                className="font-mono text-[10px] bg-primary/10 text-primary border-primary/20 cursor-pointer hover:bg-primary/20"
+                                onClick={() => setActiveSightingsPerson(p)}
+                                title="Click to view all sightings of this person"
+                              >
+                                <Eye className="mr-1 size-2.5" />
+                                {p.totalSightings} {p.totalSightings === 1 ? 'sighting' : 'sightings'}
+                              </Badge>
+                              <Button
+                                size="xs"
+                                variant="outline"
+                                className="h-5 px-1.5 gap-1 text-[10px] text-primary border-primary/30 hover:bg-primary/10"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setDossierSubjectId(p.key)
+                                }}
+                                title="View temporal, shift, and vector intelligence"
+                              >
+                                <Activity className="size-2.5" />
+                                <span>Dossier</span>
+                              </Button>
+                            </div>
+                          </div>
+                        </TableCell>
+
+                        {/* Camera & Source Video */}
+                        <TableCell>
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-1.5 font-medium text-xs">
+                              <HardDrive className="size-3 text-primary" />
+                              <span className="font-semibold text-foreground">
+                                {p.cameras.join(', ') || 'CCTV Cam'}
+                              </span>
+                            </div>
+                            {p.sourceVideos.length > 0 && (
+                              <div className="space-y-0.5 text-[10px] font-mono">
+                                <span
+                                  className="flex items-center gap-1 text-foreground/80 truncate max-w-[220px]"
+                                  title={p.sourceVideos.join(', ')}
+                                >
+                                  <Film className="size-3 text-amber-500 shrink-0" />
+                                  <span className="truncate">{p.sourceVideos[0]}</span>
+                                </span>
+                                {p.firstElapsedSec != null && (
+                                  <span className="text-muted-foreground/80 flex items-center gap-1 pl-4 text-[9px]">
+                                    <Clock className="size-2.5" />
+                                    <span>
+                                      {Math.floor(p.firstElapsedSec / 60)}m {Math.round(p.firstElapsedSec % 60)}s
+                                      {p.lastElapsedSec != null && p.lastElapsedSec !== p.firstElapsedSec
+                                        ? ` – ${Math.floor(p.lastElapsedSec / 60)}m ${Math.round(p.lastElapsedSec % 60)}s`
+                                        : ''}{' '}
+                                      into clip
+                                    </span>
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </TableCell>
+
+                        {/* Space-Time Span */}
+                        <TableCell>
+                          <div className="font-mono text-xs tabular-nums text-foreground">
+                            {formatTime(p.firstSeen)}
+                            {p.lastSeen !== p.firstSeen && ` – ${formatTime(p.lastSeen)}`}{' '}
+                            <span className="text-[10px] text-muted-foreground font-sans">IST</span>
+                            <div className="text-[10px] text-muted-foreground/70">
+                              {formatDateTime(p.firstSeen).split(',')[0]}
+                            </div>
+                          </div>
+                        </TableCell>
+
+                        {/* Confidence */}
+                        <TableCell>
+                          <div className="space-y-0.5">
+                            <ConfidenceMeter value={p.maxConfidence} />
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-[10px] text-muted-foreground font-mono">
+                                Avg: {p.avgConfidence}%
+                              </span>
+                              {p.avgQualityScore != null && (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[9px] px-1 py-0 border-cyan-500/30 text-cyan-400 bg-cyan-500/10 font-mono"
+                                  title="Forensic Face Quality Score (0-100)"
+                                >
+                                  Q: {p.avgQualityScore}%
+                                </Badge>
+                              )}
+                            </div>
+                          </div>
+                        </TableCell>
+
+                        {/* Status */}
+                        <TableCell>
+                          {p.status === 'recognized' ? (
+                            <StatusBadge status="recognized" />
+                          ) : p.status === 'flagged' ? (
+                            <StatusBadge status="flagged" />
+                          ) : (
+                            <Badge
+                              variant="outline"
+                              className="border-amber-500/40 bg-amber-500/10 text-amber-400 font-medium text-[11px]"
+                            >
+                              Unregistered (Indexed)
+                            </Badge>
+                          )}
+                        </TableCell>
+
+                        {/* Actions */}
+                        <TableCell className="pr-4 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              size="xs"
+                              variant="outline"
+                              className="h-7 gap-1 font-mono text-[11px] border-amber-500/30 text-amber-400 hover:border-amber-500 hover:bg-amber-500/10"
+                              title="View all frame sightings of this individual"
+                              onClick={() => setActiveSightingsPerson(p)}
+                            >
+                              <Eye className="size-3 text-amber-400" />
+                              <span>Sightings ({p.totalSightings})</span>
+                            </Button>
+
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="size-7 text-emerald-400 hover:bg-emerald-500/15"
+                              title="Edit name or assign to enrolled profile"
+                              aria-label={`Edit name or assign ${p.name} to an enrolled profile`}
+                              onClick={() => {
+                                setRenameTargetPerson(p)
+                                setCustomNameInput(p.name)
+                              }}
+                            >
+                              <Edit3 className="size-3.5" />
+                            </Button>
+
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="size-7 text-violet-400 hover:bg-violet-500/15"
+                              title="Merge this person into another identity"
+                              aria-label={`Merge ${p.name} into another identity`}
+                              onClick={() => handleOpenMergeSingle(p)}
+                            >
+                              <GitMerge className="size-3.5" />
+                            </Button>
+
+                            {onNavigateToForensic && (
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="size-7 text-info hover:bg-info/15"
+                                title="Trace Space-Time Trajectory"
+                                aria-label={`Trace trajectory of ${p.name}`}
+                                onClick={() => onNavigateToForensic(p.name)}
+                              >
+                                <Route className="size-3.5" />
+                              </Button>
+                            )}
+
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="size-7 text-primary hover:bg-primary/15"
+                              onClick={() => setSelectedEventId(best.id)}
+                              title="View AI Lineage Graph"
+                              aria-label={`View AI lineage graph for ${p.name}`}
+                            >
+                              <Workflow className="size-3.5" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            ) : (
+              /* ============================================================== */
+              /* VIEW MODE: ALL SIGHTINGS TRAIL (CHRONOLOGICAL DETECTIONS)      */
+              /* ============================================================== */
+              <Table>
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="pl-4">Face Crop</TableHead>
+                    <TableHead>Identified Person</TableHead>
+                    <TableHead>Footage Camera / Clip</TableHead>
+                    <TableHead>Recorded Time (IST)</TableHead>
+                    <TableHead>Confidence</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="pr-4 text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rawRows.map((l) => (
+                    <TableRow key={l.id} className="hover:bg-muted/30">
+                      <TableCell className="pl-4">
                         <div className="relative size-11 overflow-hidden rounded-md border border-border bg-black/40">
-                          {best.faceImage ? (
+                          {l.faceImage ? (
                             <img
                               src={
-                                best.faceImage.startsWith('data:')
-                                  ? best.faceImage
-                                  : `data:image/jpeg;base64,${best.faceImage}`
+                                l.faceImage.startsWith('data:')
+                                  ? l.faceImage
+                                  : `data:image/jpeg;base64,${l.faceImage}`
                               }
-                              alt={p.name}
+                              alt="Face Thumbnail"
                               className="h-full w-full object-cover"
                             />
                           ) : (
-                            <FaceTile tone={best.snapshotTone} size="md" />
+                            <FaceTile tone={l.snapshotTone} size="md" />
                           )}
                         </div>
                       </TableCell>
 
-                      {/* Unique Person Name & Sightings count */}
                       <TableCell>
-                        <div className="space-y-1">
+                        <div className="space-y-0.5">
                           <div className="flex items-center gap-2">
-                            <span
-                              className="font-bold text-sm text-foreground hover:text-emerald-400 cursor-pointer transition-colors"
-                              onClick={() => {
-                                setRenameTargetPerson(p)
-                                setCustomNameInput(p.name)
-                              }}
-                              title="Click to rename or assign to enrolled profile"
-                            >
-                              {p.name}
+                            <span className="font-semibold text-sm">
+                              {l.profileName || (l.profileId ? `Person ${l.profileId.slice(-4)}` : `Person ${l.id.slice(-4)}`)}
                             </span>
-                            <button
-                              type="button"
-                              className="text-muted-foreground/60 hover:text-emerald-400 transition-colors p-0.5 rounded hover:bg-muted"
-                              onClick={() => {
-                                setRenameTargetPerson(p)
-                                setCustomNameInput(p.name)
-                              }}
-                              title="Edit name or assign profile"
-                            >
-                              <Edit3 className="size-3" />
-                            </button>
-                            {p.role && <RoleBadge role={p.role} />}
+                            {l.role && <RoleBadge role={l.role} />}
                           </div>
-                          <div className="flex items-center gap-1.5">
-                            <Badge
-                              variant="secondary"
-                              className="font-mono text-[10px] bg-primary/10 text-primary border-primary/20 cursor-pointer hover:bg-primary/20"
-                              onClick={() => setActiveSightingsPerson(p)}
-                              title="Click to view all sightings of this person"
-                            >
-                              <Eye className="mr-1 size-2.5" />
-                              {p.totalSightings} {p.totalSightings === 1 ? 'sighting' : 'sightings'}
-                            </Badge>
-                            <Button
-                              size="xs"
-                              variant="outline"
-                              className="h-5 px-1.5 gap-1 text-[10px] text-primary border-primary/30 hover:bg-primary/10"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                setDossierSubjectId(p.key)
-                              }}
-                              title="View temporal, shift, and vector intelligence"
-                            >
-                              <Activity className="size-2.5" />
-                              <span>Dossier</span>
-                            </Button>
-                          </div>
+                          <p className="font-mono text-[10px] text-muted-foreground/70">
+                            {l.id.slice(0, 18)}...
+                          </p>
                         </div>
                       </TableCell>
 
-                      {/* Camera & Source Video */}
                       <TableCell>
                         <div className="space-y-1">
                           <div className="flex items-center gap-1.5 font-medium text-xs">
                             <HardDrive className="size-3 text-primary" />
-                            <span className="font-semibold text-foreground">
-                              {p.cameras.join(', ') || 'CCTV Cam'}
-                            </span>
+                            <span className="font-semibold text-foreground">{l.cameraName || l.cameraId}</span>
                           </div>
-                          {p.sourceVideos.length > 0 && (
+                          {l.sourceVideo ? (
                             <div className="space-y-0.5 text-[10px] font-mono">
-                              <span
-                                className="flex items-center gap-1 text-foreground/80 truncate max-w-[220px]"
-                                title={p.sourceVideos.join(', ')}
-                              >
+                              <span className="flex items-center gap-1 text-foreground/80 truncate max-w-[220px]" title={l.sourceVideo}>
                                 <Film className="size-3 text-amber-500 shrink-0" />
-                                <span className="truncate">{p.sourceVideos[0]}</span>
+                                <span className="truncate">{l.sourceVideo}</span>
                               </span>
-                              {p.firstElapsedSec != null && (
+                              {l.videoElapsedSec != null && (
                                 <span className="text-muted-foreground/80 flex items-center gap-1 pl-4 text-[9px]">
                                   <Clock className="size-2.5" />
-                                  <span>
-                                    {Math.floor(p.firstElapsedSec / 60)}m {Math.round(p.firstElapsedSec % 60)}s
-                                    {p.lastElapsedSec != null && p.lastElapsedSec !== p.firstElapsedSec
-                                      ? ` – ${Math.floor(p.lastElapsedSec / 60)}m ${Math.round(p.lastElapsedSec % 60)}s`
-                                      : ''}{' '}
-                                    into clip
-                                  </span>
+                                  <span>{Math.floor(l.videoElapsedSec / 60)}m {Math.round(l.videoElapsedSec % 60)}s into clip</span>
                                 </span>
                               )}
                             </div>
+                          ) : (
+                            <p className="font-mono text-[10px] text-muted-foreground">{l.cameraId}</p>
                           )}
                         </div>
                       </TableCell>
 
-                      {/* Space-Time Span */}
                       <TableCell>
                         <div className="font-mono text-xs tabular-nums text-foreground">
-                          {formatTime(p.firstSeen)}
-                          {p.lastSeen !== p.firstSeen && ` – ${formatTime(p.lastSeen)}`}{' '}
-                          <span className="text-[10px] text-muted-foreground font-sans">IST</span>
+                          {formatTime(l.timestamp)} <span className="text-[10px] text-muted-foreground font-sans">IST</span>
                           <div className="text-[10px] text-muted-foreground/70">
-                            {formatDateTime(p.firstSeen).split(',')[0]}
+                            {formatDateTime(l.timestamp).split(',')[0]}
                           </div>
                         </div>
                       </TableCell>
 
-                      {/* Confidence */}
                       <TableCell>
                         <div className="space-y-0.5">
-                          <ConfidenceMeter value={p.maxConfidence} />
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-[10px] text-muted-foreground font-mono">
-                              Avg: {p.avgConfidence}%
-                            </span>
-                            {p.avgQualityScore != null && (
-                              <Badge
-                                variant="outline"
-                                className="text-[9px] px-1 py-0 border-cyan-500/30 text-cyan-400 bg-cyan-500/10 font-mono"
-                                title="Forensic Face Quality Score (0-100)"
-                              >
-                                Q: {p.avgQualityScore}%
-                              </Badge>
-                            )}
-                          </div>
+                          <ConfidenceMeter value={l.confidence} />
+                          {l.qualityScore != null && (
+                            <Badge
+                              variant="outline"
+                              className="text-[9px] px-1 py-0 border-cyan-500/30 text-cyan-400 bg-cyan-500/10 font-mono"
+                              title="Face Quality Score (0-100)"
+                            >
+                              Q: {Math.round(l.qualityScore)}%
+                            </Badge>
+                          )}
                         </div>
                       </TableCell>
 
-                      {/* Status */}
                       <TableCell>
-                        {p.status === 'recognized' ? (
+                        {l.status === 'recognized' ? (
                           <StatusBadge status="recognized" />
-                        ) : p.status === 'flagged' ? (
+                        ) : l.status === 'flagged' ? (
                           <StatusBadge status="flagged" />
                         ) : (
                           <Badge
@@ -1118,254 +1315,72 @@ export function CctvPersonsTab({
                         )}
                       </TableCell>
 
-                      {/* Actions */}
                       <TableCell className="pr-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            className="h-7 gap-1 font-mono text-[11px] border-amber-500/30 text-amber-400 hover:border-amber-500 hover:bg-amber-500/10"
-                            title="View all frame sightings of this individual"
-                            onClick={() => setActiveSightingsPerson(p)}
-                          >
-                            <Eye className="size-3 text-amber-400" />
-                            <span>Sightings ({p.totalSightings})</span>
-                          </Button>
-
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="size-7 text-emerald-400 hover:bg-emerald-500/15"
-                            title="Edit name or assign to enrolled profile"
-                            aria-label={`Edit name or assign ${p.name} to an enrolled profile`}
-                            onClick={() => {
-                              setRenameTargetPerson(p)
-                              setCustomNameInput(p.name)
-                            }}
-                          >
-                            <Edit3 className="size-3.5" />
-                          </Button>
-
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="size-7 text-violet-400 hover:bg-violet-500/15"
-                            title="Merge this person into another identity"
-                            aria-label={`Merge ${p.name} into another identity`}
-                            onClick={() => handleOpenMergeSingle(p)}
-                          >
-                            <GitMerge className="size-3.5" />
-                          </Button>
-
                           {onNavigateToForensic && (
                             <Button
-                              size="icon"
-                              variant="ghost"
-                              className="size-7 text-info hover:bg-info/15"
+                              size="xs"
+                              variant="outline"
+                              className="h-7 gap-1 font-mono text-[11px] hover:border-info/50 hover:text-info"
                               title="Trace Space-Time Trajectory"
-                              aria-label={`Trace trajectory of ${p.name}`}
-                              onClick={() => onNavigateToForensic(p.name)}
+                              onClick={() => onNavigateToForensic(l.profileName || undefined)}
                             >
-                              <Route className="size-3.5" />
+                              <Route className="size-3 text-info" />
+                              <span>Trajectory</span>
                             </Button>
                           )}
-
                           <Button
-                            size="icon"
+                            size="xs"
                             variant="ghost"
-                            className="size-7 text-primary hover:bg-primary/15"
-                            onClick={() => setSelectedEventId(best.id)}
+                            className="h-7 gap-1 font-mono text-[11px]"
+                            onClick={() => setSelectedEventId(l.id)}
                             title="View AI Lineage Graph"
-                            aria-label={`View AI lineage graph for ${p.name}`}
                           >
-                            <Workflow className="size-3.5" />
+                            <Workflow className="size-3 text-primary" />
+                            <span>Lineage</span>
                           </Button>
                         </div>
                       </TableCell>
                     </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          ) : (
-            /* ============================================================== */
-            /* VIEW MODE: ALL SIGHTINGS TRAIL (CHRONOLOGICAL DETECTIONS)      */
-            /* ============================================================== */
-            <Table>
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  <TableHead className="pl-4">Face Crop</TableHead>
-                  <TableHead>Identified Person</TableHead>
-                  <TableHead>Footage Camera / Clip</TableHead>
-                  <TableHead>Recorded Time (IST)</TableHead>
-                  <TableHead>Confidence</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="pr-4 text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rawRows.map((l) => (
-                  <TableRow key={l.id} className="hover:bg-muted/30">
-                    <TableCell className="pl-4">
-                      <div className="relative size-11 overflow-hidden rounded-md border border-border bg-black/40">
-                        {l.faceImage ? (
-                          <img
-                            src={
-                              l.faceImage.startsWith('data:')
-                                ? l.faceImage
-                                : `data:image/jpeg;base64,${l.faceImage}`
-                            }
-                            alt="Face Thumbnail"
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <FaceTile tone={l.snapshotTone} size="md" />
-                        )}
-                      </div>
-                    </TableCell>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
 
-                    <TableCell>
-                      <div className="space-y-0.5">
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-sm">
-                            {l.profileName || (l.profileId ? `Person ${l.profileId.slice(-4)}` : `Person ${l.id.slice(-4)}`)}
-                          </span>
-                          {l.role && <RoleBadge role={l.role} />}
-                        </div>
-                        <p className="font-mono text-[10px] text-muted-foreground/70">
-                          {l.id.slice(0, 18)}...
-                        </p>
-                      </div>
-                    </TableCell>
-
-                    <TableCell>
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-1.5 font-medium text-xs">
-                          <HardDrive className="size-3 text-primary" />
-                          <span className="font-semibold text-foreground">{l.cameraName || l.cameraId}</span>
-                        </div>
-                        {l.sourceVideo ? (
-                          <div className="space-y-0.5 text-[10px] font-mono">
-                            <span className="flex items-center gap-1 text-foreground/80 truncate max-w-[220px]" title={l.sourceVideo}>
-                              <Film className="size-3 text-amber-500 shrink-0" />
-                              <span className="truncate">{l.sourceVideo}</span>
-                            </span>
-                            {l.videoElapsedSec != null && (
-                              <span className="text-muted-foreground/80 flex items-center gap-1 pl-4 text-[9px]">
-                                <Clock className="size-2.5" />
-                                <span>{Math.floor(l.videoElapsedSec / 60)}m {Math.round(l.videoElapsedSec % 60)}s into clip</span>
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          <p className="font-mono text-[10px] text-muted-foreground">{l.cameraId}</p>
-                        )}
-                      </div>
-                    </TableCell>
-
-                    <TableCell>
-                      <div className="font-mono text-xs tabular-nums text-foreground">
-                        {formatTime(l.timestamp)} <span className="text-[10px] text-muted-foreground font-sans">IST</span>
-                        <div className="text-[10px] text-muted-foreground/70">
-                          {formatDateTime(l.timestamp).split(',')[0]}
-                        </div>
-                      </div>
-                    </TableCell>
-
-                    <TableCell>
-                      <div className="space-y-0.5">
-                        <ConfidenceMeter value={l.confidence} />
-                        {l.qualityScore != null && (
-                          <Badge
-                            variant="outline"
-                            className="text-[9px] px-1 py-0 border-cyan-500/30 text-cyan-400 bg-cyan-500/10 font-mono"
-                            title="Face Quality Score (0-100)"
-                          >
-                            Q: {Math.round(l.qualityScore)}%
-                          </Badge>
-                        )}
-                      </div>
-                    </TableCell>
-
-                    <TableCell>
-                      {l.status === 'recognized' ? (
-                        <StatusBadge status="recognized" />
-                      ) : l.status === 'flagged' ? (
-                        <StatusBadge status="flagged" />
-                      ) : (
-                        <Badge
-                          variant="outline"
-                          className="border-amber-500/40 bg-amber-500/10 text-amber-400 font-medium text-[11px]"
-                        >
-                          Unregistered (Indexed)
-                        </Badge>
-                      )}
-                    </TableCell>
-
-                    <TableCell className="pr-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {onNavigateToForensic && (
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            className="h-7 gap-1 font-mono text-[11px] hover:border-info/50 hover:text-info"
-                            title="Trace Space-Time Trajectory"
-                            onClick={() => onNavigateToForensic(l.profileName || undefined)}
-                          >
-                            <Route className="size-3 text-info" />
-                            <span>Trajectory</span>
-                          </Button>
-                        )}
-                        <Button
-                          size="xs"
-                          variant="ghost"
-                          className="h-7 gap-1 font-mono text-[11px]"
-                          onClick={() => setSelectedEventId(l.id)}
-                          title="View AI Lineage Graph"
-                        >
-                          <Workflow className="size-3 text-primary" />
-                          <span>Lineage</span>
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-
-          {/* Pagination */}
-          {pageCount > 1 && (
-            <div className="flex items-center justify-between border-t border-border px-4 py-3">
-              <span className="text-xs text-muted-foreground">
-                Showing {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, currentTotal)} of{' '}
-                {currentTotal} {viewMode === 'unique' ? 'unique persons' : 'detections'}
-              </span>
-              <div className="flex items-center gap-1">
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={page === 0}
-                  onClick={() => setPage((p) => p - 1)}
-                >
-                  <ChevronLeft className="size-3.5" />
-                </Button>
-                <span className="px-2 text-xs font-mono">
-                  {page + 1} / {pageCount}
+            {/* Pagination */}
+            {pageCount > 1 && (
+              <div className="flex items-center justify-between border-t border-border px-4 py-3">
+                <span className="text-xs text-muted-foreground">
+                  Showing {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, currentTotal)} of{' '}
+                  {currentTotal} {viewMode === 'unique' ? 'unique persons' : 'detections'}
                 </span>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={page >= pageCount - 1}
-                  onClick={() => setPage((p) => p + 1)}
-                >
-                  <ChevronRight className="size-3.5" />
-                </Button>
+                <div className="flex items-center gap-1">
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={page === 0}
+                    onClick={() => setPage((p) => p - 1)}
+                  >
+                    <ChevronLeft className="size-3.5" />
+                  </Button>
+                  <span className="px-2 text-xs font-mono">
+                    {page + 1} / {pageCount}
+                  </span>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={page >= pageCount - 1}
+                    onClick={() => setPage((p) => p + 1)}
+                  >
+                    <ChevronRight className="size-3.5" />
+                  </Button>
+                </div>
               </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+            )}
+          </CardContent>
+        </Card>
+      </>
+      )} />
 
       {/* ============================================================== */}
       {/* MERGE IDENTITIES MODAL                                         */}

@@ -25,6 +25,7 @@ import {
   type VisionDetectorLayer,
   type VisionPolicyRule,
 } from '@/lib/api/vision-layers'
+import { WidgetBoundary } from '@/components/ui/widget-boundary'
 
 const RULE_TYPES: VisionPolicyRule['rule_type'][] = ['REQUIRED_OBJECTS', 'PROHIBITED_OBJECTS', 'HAZARD_PRESENCE']
 const SEVERITIES: VisionPolicyRule['severity'][] = ['critical', 'high', 'medium', 'low']
@@ -200,196 +201,210 @@ export function VisionLayersTab() {
       )}
 
       {/* PPE & Runtime status */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card className="border-border/40 bg-card/60">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-emerald-500" /> PPE detector</CardTitle>
-            <CardDescription className="text-xs">What the server is running right now.</CardDescription>
-          </CardHeader>
-          <CardContent className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
-            <div>
-              <div className="text-muted-foreground">Model</div>
-              {ppe?.model_loaded ? (
-                <div className="font-mono text-emerald-400">{ppe.model_file}</div>
-              ) : (
-                <div className="text-amber-400">Not installed: colour fallback only (no helmet detection)</div>
-              )}
-            </div>
-            <div>
-              <div className="text-muted-foreground">Recognised items</div>
-              <div>{ppe?.model_items?.length ? ppe.model_items.join(', ') : '—'}</div>
-            </div>
-            <div>
-              <div className="text-muted-foreground">Colour fallbacks</div>
-              <div>vest: {ppe?.vest_color_heuristic ? 'on' : 'off'} · helmet: {ppe?.helmet_color_heuristic ? 'on' : 'off'}</div>
-            </div>
-          </CardContent>
-        </Card>
+      <WidgetBoundary name="Runtime status" render={() => (
+      <>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <Card className="border-border/40 bg-card/60">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm font-semibold flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-emerald-500" /> PPE detector</CardTitle>
+              <CardDescription className="text-xs">What the server is running right now.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
+              <div>
+                <div className="text-muted-foreground">Model</div>
+                {ppe?.model_loaded ? (
+                  <div className="font-mono text-emerald-400">{ppe.model_file}</div>
+                ) : (
+                  <div className="text-amber-400">Not installed: colour fallback only (no helmet detection)</div>
+                )}
+              </div>
+              <div>
+                <div className="text-muted-foreground">Recognised items</div>
+                <div>{ppe?.model_items?.length ? ppe.model_items.join(', ') : '—'}</div>
+              </div>
+              <div>
+                <div className="text-muted-foreground">Colour fallbacks</div>
+                <div>vest: {ppe?.vest_color_heuristic ? 'on' : 'off'} · helmet: {ppe?.helmet_color_heuristic ? 'on' : 'off'}</div>
+              </div>
+            </CardContent>
+          </Card>
 
-        <Card className="border-border/40 bg-card/60">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2"><BrainCircuit className="h-4 w-4 text-primary" /> Execution Runtime</CardTitle>
-            <CardDescription className="text-xs">Active inference hardware &amp; model availability.</CardDescription>
-          </CardHeader>
-          <CardContent className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
-            <div>
-              <div className="text-muted-foreground">Active Backend</div>
-              <div className="font-mono text-emerald-400">{runtimeQ.data?.active_execution_backend || 'Loading...'}</div>
-            </div>
-            <div>
-              <div className="text-muted-foreground">Detected Devices</div>
-              <div className="font-mono">{runtimeQ.data ? [runtimeQ.data.cuda_available ? 'CUDA' : null, ...runtimeQ.data.openvino_devices].filter(Boolean).join(', ') || 'CPU' : '—'}</div>
-            </div>
-            <div>
-              <div className="text-muted-foreground">Layer Weights</div>
-              <div>{runtimeQ.data ? `${runtimeQ.data.models_installed.length} installed · ${runtimeQ.data.models_missing.length} missing` : '—'}</div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+          <Card className="border-border/40 bg-card/60">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm font-semibold flex items-center gap-2"><BrainCircuit className="h-4 w-4 text-primary" /> Execution Runtime</CardTitle>
+              <CardDescription className="text-xs">Active inference hardware &amp; model availability.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
+              <div>
+                <div className="text-muted-foreground">Active Backend</div>
+                <div className="font-mono text-emerald-400">{runtimeQ.data?.active_execution_backend || 'Loading...'}</div>
+              </div>
+              <div>
+                <div className="text-muted-foreground">Detected Devices</div>
+                <div className="font-mono">{runtimeQ.data ? [runtimeQ.data.cuda_available ? 'CUDA' : null, ...runtimeQ.data.openvino_devices].filter(Boolean).join(', ') || 'CPU' : '—'}</div>
+              </div>
+              <div>
+                <div className="text-muted-foreground">Layer Weights</div>
+                <div>{runtimeQ.data ? `${runtimeQ.data.models_installed.length} installed · ${runtimeQ.data.models_missing.length} missing` : '—'}</div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </>
+      )} />
 
       {/* Where each layer runs: master / live / archive switches */}
-      <section className="space-y-3">
-        <h3 className="text-sm font-semibold">Where layers run</h3>
-        <VisionLayerToggles />
-      </section>
+      <WidgetBoundary name="Layer run switches">
+        <section className="space-y-3">
+          <h3 className="text-sm font-semibold">Where layers run</h3>
+          <VisionLayerToggles />
+        </section>
+      </WidgetBoundary>
 
       {/* Layers */}
-      <section className="space-y-3">
-        <h3 className="text-sm font-semibold">Detection layers</h3>
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          {layers.map((layer) => (
-            <Card key={layer.id} className={cn('border-border/40 bg-card/60', !layer.enabled && 'opacity-70')}>
-              <CardHeader className="pb-2">
-                <div className="min-w-0">
-                  <CardTitle className="text-sm font-semibold">{layer.name}</CardTitle>
-                  <CardDescription className="text-xs">{layer.description}</CardDescription>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-2 text-xs">
-                <div className="flex flex-wrap gap-1.5">
-                  <Badge variant="outline" className="text-[10px]">{layer.category}</Badge>
-                  <Badge variant="outline" className="text-[10px]">{layer.target}</Badge>
-                  {layer.model_available ? (
-                    <Badge variant="outline" className="text-[10px] border-emerald-500/40 text-emerald-400">
-                      <CheckCircle2 className="mr-1 h-3 w-3" /> model {layer.model_file}
-                    </Badge>
-                  ) : (
-                    <Badge variant="outline" className="text-[10px] border-amber-500/40 text-amber-400">
-                      model missing ({layer.model_path})
-                    </Badge>
-                  )}
-                </div>
-                <div className="text-muted-foreground">Labels: {layer.labels.join(', ')}</div>
-                <div className="flex items-center gap-2">
-                  <Label className="text-xs text-muted-foreground" htmlFor={`conf-${layer.id}`}>Confidence</Label>
-                  <Input
-                    id={`conf-${layer.id}`}
-                    type="number"
-                    min={0.1}
-                    max={1}
-                    step={0.05}
-                    defaultValue={layer.confidence_threshold}
-                    disabled={!isAdmin}
-                    className="h-7 w-20 text-xs"
-                    onBlur={(e) => {
-                      const v = Number(e.target.value)
-                      if (v >= 0.1 && v <= 1 && v !== layer.confidence_threshold) {
-                        layerMut.mutate({ id: layer.id, updates: { confidence_threshold: v } })
-                      }
-                    }}
-                  />
-                  <span className="text-muted-foreground">every {layer.frame_stride} frame(s)</span>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-          {layersQ.isLoading && <div className="text-sm text-muted-foreground">Loading layers…</div>}
-        </div>
-      </section>
+      <WidgetBoundary name="Detection layers" render={() => (
+      <>
+        <section className="space-y-3">
+          <h3 className="text-sm font-semibold">Detection layers</h3>
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {layers.map((layer) => (
+              <Card key={layer.id} className={cn('border-border/40 bg-card/60', !layer.enabled && 'opacity-70')}>
+                <CardHeader className="pb-2">
+                  <div className="min-w-0">
+                    <CardTitle className="text-sm font-semibold">{layer.name}</CardTitle>
+                    <CardDescription className="text-xs">{layer.description}</CardDescription>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-2 text-xs">
+                  <div className="flex flex-wrap gap-1.5">
+                    <Badge variant="outline" className="text-[10px]">{layer.category}</Badge>
+                    <Badge variant="outline" className="text-[10px]">{layer.target}</Badge>
+                    {layer.model_available ? (
+                      <Badge variant="outline" className="text-[10px] border-emerald-500/40 text-emerald-400">
+                        <CheckCircle2 className="mr-1 h-3 w-3" /> model {layer.model_file}
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline" className="text-[10px] border-amber-500/40 text-amber-400">
+                        model missing ({layer.model_path})
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="text-muted-foreground">Labels: {layer.labels.join(', ')}</div>
+                  <div className="flex items-center gap-2">
+                    <Label className="text-xs text-muted-foreground" htmlFor={`conf-${layer.id}`}>Confidence</Label>
+                    <Input
+                      id={`conf-${layer.id}`}
+                      type="number"
+                      min={0.1}
+                      max={1}
+                      step={0.05}
+                      defaultValue={layer.confidence_threshold}
+                      disabled={!isAdmin}
+                      className="h-7 w-20 text-xs"
+                      onBlur={(e) => {
+                        const v = Number(e.target.value)
+                        if (v >= 0.1 && v <= 1 && v !== layer.confidence_threshold) {
+                          layerMut.mutate({ id: layer.id, updates: { confidence_threshold: v } })
+                        }
+                      }}
+                    />
+                    <span className="text-muted-foreground">every {layer.frame_stride} frame(s)</span>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+            {layersQ.isLoading && <div className="text-sm text-muted-foreground">Loading layers…</div>}
+          </div>
+        </section>
+      </>
+      )} />
 
       {/* Rules */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Rules</h3>
-          {isAdmin && (
-            <Button size="sm" className="gap-1.5" onClick={() => startEdit(null)}>
-              <Plus className="h-4 w-4" /> New rule
-            </Button>
-          )}
-        </div>
-        <div className="overflow-x-auto rounded-lg border border-border/60">
-          <table className="w-full text-xs">
-            <thead className="bg-muted/40 text-muted-foreground">
-              <tr className="text-left">
-                <th className="px-3 py-2 font-medium">On</th>
-                <th className="px-3 py-2 font-medium">Rule</th>
-                <th className="px-3 py-2 font-medium">Type</th>
-                <th className="px-3 py-2 font-medium">Cameras</th>
-                <th className="px-3 py-2 font-medium">Zones</th>
-                <th className="px-3 py-2 font-medium">Labels</th>
-                <th className="px-3 py-2 font-medium">Severity</th>
-                <th className="px-3 py-2 font-medium text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rules.map((rule) => (
-                <tr key={rule.id} className="border-t border-border/60 align-top">
-                  <td className="px-3 py-2">
-                    <Toggle
-                      on={rule.enabled}
-                      disabled={!isAdmin || ruleMut.isPending}
-                      label={`Enable ${rule.name}`}
-                      onChange={(v) => ruleMut.mutate({ ...rule, enabled: v })}
-                    />
-                  </td>
-                  <td className="px-3 py-2">
-                    <div className="font-medium text-foreground">{rule.name}</div>
-                    <div className="text-muted-foreground">{rule.description}</div>
-                  </td>
-                  <td className="px-3 py-2 font-mono">{rule.rule_type}</td>
-                  <td className="px-3 py-2">{rule.camera_ids.join(', ')}</td>
-                  <td className="px-3 py-2">{rule.zone_ids.join(', ')}</td>
-                  <td className="px-3 py-2">{labelsOf(rule).join(', ')}</td>
-                  <td className="px-3 py-2">
-                    <Badge variant="outline" className={cn('text-[10px]', rule.severity === 'critical' && 'border-rose-500/50 text-rose-400')}>
-                      {rule.severity}
-                    </Badge>
-                  </td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap">
-                    {isAdmin && (
-                      <>
-                        <Button size="xs" variant="ghost" onClick={() => startEdit(rule)} aria-label={`Edit ${rule.name}`}>
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          size="xs"
-                          variant="ghost"
-                          aria-label={`Delete ${rule.name}`}
-                          onClick={async () => {
-                            const ok = await confirmAction({
-                              title: 'Delete rule?',
-                              description: `Delete rule "${rule.name}"?`,
-                              confirmLabel: 'Delete rule',
-                              destructive: true,
-                            })
-                            if (ok) deleteMut.mutate(rule.id)
-                          }}
-                        >
-                          <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                        </Button>
-                      </>
-                    )}
-                  </td>
+      <WidgetBoundary name="Rules table" render={() => (
+      <>
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold">Rules</h3>
+            {isAdmin && (
+              <Button size="sm" className="gap-1.5" onClick={() => startEdit(null)}>
+                <Plus className="h-4 w-4" /> New rule
+              </Button>
+            )}
+          </div>
+          <div className="overflow-x-auto rounded-lg border border-border/60">
+            <table className="w-full text-xs">
+              <thead className="bg-muted/40 text-muted-foreground">
+                <tr className="text-left">
+                  <th className="px-3 py-2 font-medium">On</th>
+                  <th className="px-3 py-2 font-medium">Rule</th>
+                  <th className="px-3 py-2 font-medium">Type</th>
+                  <th className="px-3 py-2 font-medium">Cameras</th>
+                  <th className="px-3 py-2 font-medium">Zones</th>
+                  <th className="px-3 py-2 font-medium">Labels</th>
+                  <th className="px-3 py-2 font-medium">Severity</th>
+                  <th className="px-3 py-2 font-medium text-right">Actions</th>
                 </tr>
-              ))}
-              {!rules.length && !rulesQ.isLoading && (
-                <tr><td colSpan={8} className="px-3 py-6 text-center text-muted-foreground">No rules yet.</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+              </thead>
+              <tbody>
+                {rules.map((rule) => (
+                  <tr key={rule.id} className="border-t border-border/60 align-top">
+                    <td className="px-3 py-2">
+                      <Toggle
+                        on={rule.enabled}
+                        disabled={!isAdmin || ruleMut.isPending}
+                        label={`Enable ${rule.name}`}
+                        onChange={(v) => ruleMut.mutate({ ...rule, enabled: v })}
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <div className="font-medium text-foreground">{rule.name}</div>
+                      <div className="text-muted-foreground">{rule.description}</div>
+                    </td>
+                    <td className="px-3 py-2 font-mono">{rule.rule_type}</td>
+                    <td className="px-3 py-2">{rule.camera_ids.join(', ')}</td>
+                    <td className="px-3 py-2">{rule.zone_ids.join(', ')}</td>
+                    <td className="px-3 py-2">{labelsOf(rule).join(', ')}</td>
+                    <td className="px-3 py-2">
+                      <Badge variant="outline" className={cn('text-[10px]', rule.severity === 'critical' && 'border-rose-500/50 text-rose-400')}>
+                        {rule.severity}
+                      </Badge>
+                    </td>
+                    <td className="px-3 py-2 text-right whitespace-nowrap">
+                      {isAdmin && (
+                        <>
+                          <Button size="xs" variant="ghost" onClick={() => startEdit(rule)} aria-label={`Edit ${rule.name}`}>
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            aria-label={`Delete ${rule.name}`}
+                            onClick={async () => {
+                              const ok = await confirmAction({
+                                title: 'Delete rule?',
+                                description: `Delete rule "${rule.name}"?`,
+                                confirmLabel: 'Delete rule',
+                                destructive: true,
+                              })
+                              if (ok) deleteMut.mutate(rule.id)
+                            }}
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                          </Button>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {!rules.length && !rulesQ.isLoading && (
+                  <tr><td colSpan={8} className="px-3 py-6 text-center text-muted-foreground">No rules yet.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </>
+      )} />
 
       {/* Rule editor */}
       {editing && (
