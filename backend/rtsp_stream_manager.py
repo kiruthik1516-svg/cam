@@ -905,6 +905,7 @@ class RtspCameraWorker:
                     collect_faceless_ppe_alerts,
                     evaluate_registry_layers,
                 )
+                _l0 = time.perf_counter()
                 zone_idx = _zone_index(self.db_session_factory)
                 if person_obs:
                     pending_alert_specs.extend(
@@ -920,6 +921,7 @@ class RtspCameraWorker:
                             now=now,
                         )
                     )
+                _l1 = time.perf_counter()
                 person_crops = build_person_crops(frame.shape, person_obs, face_bboxes)
                 layer_objs, rule_specs = evaluate_registry_layers(
                     camera_id=self.camera_id,
@@ -935,6 +937,7 @@ class RtspCameraWorker:
                     if obj.bbox and len(obj.bbox) == 4:
                         layer_hud.append({"bbox": obj.bbox, "label": obj.label, "conf": obj.confidence})
 
+                _l2 = time.perf_counter()
                 # Live Asset Flow & Bay Dwell tracking for cameras with active ROI bay zones
                 try:
                     from engine_v2.asset_flow_engine import get_asset_flow_manager
@@ -1004,6 +1007,7 @@ class RtspCameraWorker:
                 except Exception as aexc:
                     logger.debug("Live AssetFlow step error on %s: %s", self.camera_id, aexc)
 
+                _l3 = time.perf_counter()
                 # Live Hazard Shield evaluation (syncs HAZARD_PERIMETER DB zones + COCO/layer detections)
                 try:
                     from engine_v2.pest_hazard_engine import COCO_HAZARD_SPECIES_MAP, get_hazard_engine_manager
@@ -1043,6 +1047,9 @@ class RtspCameraWorker:
                         self._persist_hazard_alarms(haz_alarms)
                 except Exception as hexc:
                     logger.debug("Live Hazard Shield step error on %s: %s", self.camera_id, hexc)
+                _l4 = time.perf_counter()
+                for _k, _v in (("l_ppe", _l1 - _l0), ("l_reg", _l2 - _l1), ("l_asset", _l3 - _l2), ("l_haz", _l4 - _l3)):
+                    self._ai_stage_seconds[_k] = self._ai_stage_seconds.get(_k, 0.0) + max(0.0, _v)
 
             _tm4 = time.perf_counter()
             for _k, _v in (("person", _tm1 - _tm0), ("facedet", _tm2 - _tm1), ("recog", _tm3 - _tm2), ("layers", _tm4 - _tm3)):

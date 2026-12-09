@@ -60,6 +60,9 @@ services:
       API_DOCS_DISABLED: "true"
       # Skip the per-head / per-vest DINOv2 pass while no PPE rule is enabled (it returns automatically once one is).
       PPE_LAZY_CLASSIFY: "1"
+      # Do not seed the demo hazard zones (trench / clean room / perimeter) on the camera named "lab";
+      # only zones drawn in the database run hazard inference. Saves ~0.85 s per lab frame.
+      HAZARD_SEED_DEFAULTS: "0"
       # Person detector + pose threads per camera (default 2). The AI loop was thread-limited, not CPU-limited:
       # each camera's AI thread was ~95% busy while the 12-thread CPU sat at ~50%.
       PERSON_POSE_THREADS: "4"

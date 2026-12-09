@@ -12,6 +12,7 @@ Implements:
 """
 
 import json
+import os
 import time
 import hashlib
 import logging
@@ -292,7 +293,13 @@ class PestHazardIntelligenceEngine:
 
 
 def register_default_industrial_hazard_zones(engine: PestHazardIntelligenceEngine) -> None:
-    """Seed the 3 default plant hazard zones on the primary lab camera when not yet registered."""
+    """Seed the 3 default plant hazard zones on the primary lab camera when not yet registered.
+
+    Set ``HAZARD_SEED_DEFAULTS=0`` to skip the seed: only zones drawn in the database
+    (zone_type HAZARD_PERIMETER) then exist, and cameras without any skip hazard inference.
+    """
+    if os.environ.get("HAZARD_SEED_DEFAULTS", "1").strip().lower() in ("0", "false", "no", "off"):
+        return
     defaults = [
         HazardZoneConfig(
             zone_id="TRENCH_EAST",
