@@ -25,6 +25,11 @@ import numpy as np
 from state import get_frame_slot
 
 try:
+    from soft_identity import SoftIdentityEvidence
+except ImportError:
+    from backend.soft_identity import SoftIdentityEvidence
+
+try:
     from config import IST, ist_now
 except ImportError:
     try:
@@ -151,6 +156,8 @@ class RtspCameraWorker:
         self._track_votes: Dict[int, Dict[str, Any]] = {}
         self._track_emb_pools: Dict[int, List[Tuple[float, np.ndarray, float]]] = {}
         self._track_unknown_strikes: Dict[int, int] = {}
+        # Near-miss gallery candidates per track, confirmed only when several frames agree (soft_identity.py).
+        self._soft_identity = SoftIdentityEvidence()
         self._last_log_time: Dict[str, float] = {}
         self._layer_cooldowns: Dict[str, float] = {}
         self._person_stage = None
@@ -730,6 +737,7 @@ class RtspCameraWorker:
 
     def _process_ai_frame(self, frame: np.ndarray, now: float) -> None:
         """Run MotionGate, PersonStage, Face detection/recognition, and VisionModelRegistry layers for one frame."""
+        pending_logs: List[Dict[str, Any]] = []
         try:
             with self._config_lock:
                 min_det_score = self._min_det_score
@@ -864,66 +872,18 @@ class RtspCameraWorker:
                     # Only log valid human detections: verified recognized identity or high-confidence, decent-quality unknown
                     quality_ok = pose_q_pct is None or pose_q_pct >= min_unknown_quality
                     unknown_size_ok = w >= LIVE_UNKNOWN_MIN_SIZE and h >= LIVE_UNKNOWN_MIN_SIZE
-                    should_log = is_recognized or (
+                    unknown_loggable = bool(
                         unknown_size_ok and score >= max(min_det_score, LIVE_UNKNOWN_MIN_DET_SCORE) and quality_ok
                     )
-                    if not should_log:
-                        continue
-
-                    # Extract base64 thumbnail crop for UI face display and clustering
-                    thumb_b64 = None
-                    try:
-                        fh_raw, fw_raw = frame.shape[:2]
-                        l_c = max(0, min(fw_raw - 1, l))
-                        r_c = max(0, min(fw_raw - 1, r))
-                        t_c = max(0, min(fh_raw - 1, t))
-                        b_c = max(0, min(fh_raw - 1, b))
-                        if r_c > l_c and b_c > t_c:
-                            crop = frame[t_c:b_c, l_c:r_c]
-                            if crop.size > 0:
-                                ok, buf = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 85])
-                                if ok:
-                                    import base64
-                                    thumb_b64 = f"data:image/jpeg;base64,{base64.b64encode(buf.tobytes()).decode('ascii')}"
-                    except Exception:
-                        pass
-
-                    # Debounce: per identity for recognised people, per face (embedding) for unknowns.
-                    if is_recognized:
-                        last_logged = self._last_log_time.get(name, 0.0)
-                        should_emit = now - last_logged > LOG_DEBOUNCE_SECONDS
-                        if should_emit:
-                            self._last_log_time[name] = now
-                    else:
-                        should_emit = not self._unknown_recently_logged(emb, now)
-
-                    if should_emit:
-                        record = {
-                            "bbox": bbox,
-                            "identity": name,
-                            "confidence": float(rec_score if is_recognized else score),
-                            "emb": emb,
-                            "thumb_b64": thumb_b64,
-                            "age": f.get("age"),
-                            "gender": f.get("gender"),
-                            "quality_score": float(f.get("pose_quality", 0.0) * 100) if f.get("pose_quality") is not None else None,
-                        }
-                        # PPE only where a PPE rule covers this camera / the ROI zones the person is in.
-                        requirement, zones, body_box = self._ppe_requirement(frame, bbox)
-                        if requirement is None:
-                            self._emit(record, None, None)
-                        elif _PPE_SLOTS.acquire(blocking=False):
-                            _PPE_EXECUTOR.submit(self._ppe_then_emit, frame, body_box, requirement, zones, record)
-                        else:
-                            # Evaluator saturated: log now, PPE explicitly "not evaluated" (never a violation)
-                            self._emit(record, None, {
-                                "compliant": None,
-                                "required_equipment": requirement.required,
-                                "undetermined_equipment": requirement.required,
-                                "zones": zones,
-                                "requirement": requirement.to_dict(),
-                                "details": {"reason": "PPE evaluator busy"},
-                            })
+                    # The write is deferred until the track identity is settled (multi-frame confirmation), so the
+                    # stored name matches what the screen shows. See _flush_face_logs().
+                    pending_logs.append({
+                        "det": new_dets[-1],
+                        "face": f,
+                        "emb": emb,
+                        "det_score": score,
+                        "unknown_loggable": unknown_loggable,
+                    })
 
             # Evaluate faceless workers (PersonStage) + active VisionModelRegistry layers
             layer_hud: List[Dict[str, Any]] = []
@@ -1125,6 +1085,24 @@ class RtspCameraWorker:
                         except Exception:
                             pass
 
+                    # Multi-frame confirmation: record this frame's best gallery candidate (including near-misses
+                    # below the threshold). A name is only granted when several frames on this track agree.
+                    cand_fn = getattr(self.recognizer, "candidate", None)
+                    if cand_fn is not None:
+                        try:
+                            cand = cand_fn(emb_i, pose_meta=pose_meta_i)
+                            if cand is not None:
+                                self._soft_identity.add(tid, cand[0], cand[1], cand[2], now, rec_threshold)
+                        except Exception:
+                            pass
+                        if not det["is_recognized"]:
+                            soft = self._soft_identity.confirmed(tid, now, rec_threshold)
+                            if soft is not None:
+                                det["name"] = soft[0]
+                                det["score"] = float(soft[1])
+                                det["is_recognized"] = True
+                                det["multi_frame_confirmed"] = True
+
             # Per-frame face-level exclusivity: only the strongest face box may claim a given identity.
             best_det_by_name: Dict[str, Tuple[int, float]] = {}
             for idx, det in enumerate(new_dets):
@@ -1166,7 +1144,7 @@ class RtspCameraWorker:
                     if prev and prev.get("is_recognized") and prev.get("name") != cand_name:
                         strikes = self._track_unknown_strikes.get(tid, 0) + 1
                         self._track_unknown_strikes[tid] = strikes
-                        if v["count"] >= 2 or cand_score >= LIVE_TRACK_SINGLE_HIT_THRESHOLD:
+                        if v["count"] >= 2 or cand_score >= LIVE_TRACK_SINGLE_HIT_THRESHOLD or det.get("multi_frame_confirmed"):
                             self._track_identities[tid] = {
                                 "name": cand_name,
                                 "score": float(v["best"]),
@@ -1183,7 +1161,7 @@ class RtspCameraWorker:
                             }
                             self._track_emb_pools.pop(tid, None)
                             self._track_unknown_strikes[tid] = 0
-                    elif v["count"] >= 2 or cand_score >= LIVE_TRACK_SINGLE_HIT_THRESHOLD or (
+                    elif v["count"] >= 2 or cand_score >= LIVE_TRACK_SINGLE_HIT_THRESHOLD or det.get("multi_frame_confirmed") or (
                         prev and prev.get("is_recognized") and prev.get("name") == cand_name
                     ):
                         self._track_identities[tid] = {
@@ -1195,7 +1173,11 @@ class RtspCameraWorker:
                         self._track_unknown_strikes[tid] = 0
                 elif prev and prev.get("is_recognized"):
                     # Contradiction eviction: >=2 consecutive good-quality Unknown faces clear a stale lock.
-                    if can_rec_i:
+                    if can_rec_i and self._soft_identity.supports(tid, str(prev.get("name")), now):
+                        # Near-miss frame whose best candidate is still the locked person: not a contradiction.
+                        self._track_unknown_strikes[tid] = 0
+                        prev["ts"] = now
+                    elif can_rec_i:
                         strikes = self._track_unknown_strikes.get(tid, 0) + 1
                         self._track_unknown_strikes[tid] = strikes
                         if strikes >= LIVE_TRACK_CONTRADICTION_STRIKES:
@@ -1207,6 +1189,7 @@ class RtspCameraWorker:
                             }
                             self._track_votes.pop(tid, None)
                             self._track_emb_pools.pop(tid, None)
+                            self._soft_identity.drop(tid)
                             self._track_unknown_strikes[tid] = 0
                 else:
                     self._track_identities[tid] = {
@@ -1230,6 +1213,9 @@ class RtspCameraWorker:
                 self._track_votes.pop(tid, None)
                 self._track_emb_pools.pop(tid, None)
                 self._track_unknown_strikes.pop(tid, None)
+                self._soft_identity.drop(tid)
+            # Tracks that left the scene without ever being locked still leave evidence behind.
+            self._soft_identity.clear_except(active_track_ids)
 
             # 1-to-1 active-track identity exclusivity: never allow two active tracks on one camera
             # to carry the same recognized name simultaneously.
@@ -1268,6 +1254,26 @@ class RtspCameraWorker:
                     self._track_votes.pop(loser_tid, None)
                     self._track_emb_pools.pop(loser_tid, None)
                     self._track_unknown_strikes.pop(loser_tid, None)
+                    self._soft_identity.drop(loser_tid)
+
+            # A face that is Unknown on this frame but sits on a track locked to a person shows that person's name on
+            # screen (person box), so give the face box and the saved detection the same name. Never over a hard
+            # contradiction, and never when another face this frame already claims that name.
+            for tid, idx in assigned_det_for_tid.items():
+                det = new_dets[idx]
+                info = self._track_identities.get(tid)
+                if det.get("is_recognized") or not info or not info.get("is_recognized"):
+                    continue
+                locked_name = str(info.get("name"))
+                if self._soft_identity.contradicts(tid, locked_name, now):
+                    continue
+                if any(o.get("is_recognized") and o.get("name") == locked_name for o in new_dets if o is not det):
+                    continue
+                det["name"] = locked_name
+                det["score"] = float(info.get("score", 0.0))
+                det["is_recognized"] = True
+
+            self._flush_face_logs(frame, pending_logs, now)
 
             if pending_alert_specs:
                 self._persist_alert_specs(pending_alert_specs, frame=frame, track_identities=self._track_identities)
@@ -1319,6 +1325,81 @@ class RtspCameraWorker:
                 self._cached_ai_at = time.time()
         except Exception as exc:
             logger.debug(f"Detection error on {self.camera_id}: {exc}")
+            # Never lose detections because a later stage failed: write what was found with the names settled so far.
+            try:
+                self._flush_face_logs(frame, pending_logs, now)
+            except Exception as fexc:
+                logger.debug(f"Fallback detection write failed on {self.camera_id}: {fexc}")
+
+    def _flush_face_logs(self, frame: np.ndarray, pending: List[Dict[str, Any]], now: float) -> None:
+        """Write this frame's face detections using their FINAL names (after multi-frame / track confirmation)."""
+        items = list(pending)
+        pending.clear()
+        for it in items:
+            det = it["det"]
+            f = it["face"]
+            emb = it["emb"]
+            bbox = det["bbox"]
+            l, t, r, b = bbox
+            is_recognized = bool(det.get("is_recognized") and det.get("name") and det.get("name") != "Unknown")
+            if not (is_recognized or it["unknown_loggable"]):
+                continue
+            name = str(det["name"]) if is_recognized else "Unknown"
+            confidence = float(det.get("score", 0.0)) if is_recognized else float(it["det_score"])
+
+            # Debounce: per identity for recognised people, per face (embedding) for unknowns.
+            if is_recognized:
+                last_logged = self._last_log_time.get(name, 0.0)
+                if now - last_logged <= LOG_DEBOUNCE_SECONDS:
+                    continue
+                self._last_log_time[name] = now
+            elif self._unknown_recently_logged(emb, now):
+                continue
+
+            # Extract base64 thumbnail crop for UI face display and clustering
+            thumb_b64 = None
+            try:
+                fh_raw, fw_raw = frame.shape[:2]
+                l_c = max(0, min(fw_raw - 1, l))
+                r_c = max(0, min(fw_raw - 1, r))
+                t_c = max(0, min(fh_raw - 1, t))
+                b_c = max(0, min(fh_raw - 1, b))
+                if r_c > l_c and b_c > t_c:
+                    crop = frame[t_c:b_c, l_c:r_c]
+                    if crop.size > 0:
+                        ok, buf = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                        if ok:
+                            import base64
+                            thumb_b64 = f"data:image/jpeg;base64,{base64.b64encode(buf.tobytes()).decode('ascii')}"
+            except Exception:
+                pass
+
+            record = {
+                "bbox": bbox,
+                "identity": name,
+                "confidence": confidence,
+                "emb": emb,
+                "thumb_b64": thumb_b64,
+                "age": f.get("age"),
+                "gender": f.get("gender"),
+                "quality_score": float(f.get("pose_quality", 0.0) * 100) if f.get("pose_quality") is not None else None,
+            }
+            # PPE only where a PPE rule covers this camera / the ROI zones the person is in.
+            requirement, zones, body_box = self._ppe_requirement(frame, bbox)
+            if requirement is None:
+                self._emit(record, None, None)
+            elif _PPE_SLOTS.acquire(blocking=False):
+                _PPE_EXECUTOR.submit(self._ppe_then_emit, frame, body_box, requirement, zones, record)
+            else:
+                # Evaluator saturated: log now, PPE explicitly "not evaluated" (never a violation)
+                self._emit(record, None, {
+                    "compliant": None,
+                    "required_equipment": requirement.required,
+                    "undetermined_equipment": requirement.required,
+                    "zones": zones,
+                    "requirement": requirement.to_dict(),
+                    "details": {"reason": "PPE evaluator busy"},
+                })
 
     def _ai_loop(self) -> None:
         """Background AI worker: runs PersonStage, Face, and VisionLayers without blocking MJPEG FPS."""

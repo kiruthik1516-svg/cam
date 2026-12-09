@@ -262,6 +262,35 @@ class Recognizer:
 
             return 'Unknown', best_score
 
+    def candidate(
+        self,
+        embedding: np.ndarray,
+        pose_meta: Optional[Dict[str, Any]] = None,
+    ) -> Optional[Tuple[str, float, float]]:
+        """Best gallery identity for this embedding WITHOUT applying the accept threshold.
+
+        Returns (label, best_score, margin_to_second_identity), or None when there is no usable gallery.
+        Only for multi-frame confirmation (soft_identity.py): the caller must not treat a single result as a match.
+        """
+        with self.lock:
+            q_norm = float(np.linalg.norm(embedding))
+            if q_norm < 1e-6 or self.embeddings.shape[0] == 0 or len(self.labels) == 0:
+                return None
+            if pose_meta and bool(pose_meta.get("is_steep_scalp", False)):
+                return None
+            sims = np.dot(self.embeddings, (embedding / q_norm).astype(np.float32))
+            best_by_label: Dict[str, float] = {}
+            for idx, label in enumerate(self.labels):
+                s = float(sims[idx])
+                if s > best_by_label.get(label, -2.0):
+                    best_by_label[label] = s
+            ranked = sorted(best_by_label.items(), key=lambda kv: kv[1], reverse=True)
+            if not ranked:
+                return None
+            best_label, best_score = ranked[0]
+            margin = best_score - ranked[1][1] if len(ranked) > 1 else 1.0
+            return best_label, best_score, margin
+
     def match(self, embedding: np.ndarray, pose_meta: Optional[Dict[str, Any]] = None) -> tuple[str, float]:
         """Alias for recognize method."""
         return self.recognize(embedding, pose_meta=pose_meta)

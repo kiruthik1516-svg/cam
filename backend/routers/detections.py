@@ -17,7 +17,7 @@ from dependencies import verify_edge_node, verify_camera_access
 from state import continuity_tracker
 from websocket import manager
 from facial_recognition.version_bundle import ModelConfigVersionBundle
-from liveness import verify_server_liveness_and_image, compute_server_face_quality
+from liveness import verify_server_liveness_and_image, compute_server_face_quality, spoof_is_corroborated
 from utils import (
     resolve_detection_identity,
     parse_gender,
@@ -201,8 +201,12 @@ async def create_detection(
         face_img_data, edge_liveness
     )
 
-    # Status update: if spoof suspected, flag detection
-    if is_spoof:
+    # A lone weak heuristic (e.g. low saturation or glare in a bright room) is recorded in liveness_score but does not
+    # flag the detection or raise an alert; only corroborated evidence does (see liveness.spoof_is_corroborated).
+    spoof_corroborated = spoof_is_corroborated(spoof_reason, is_spoof)
+
+    # Status update: if a presentation attack is corroborated, flag detection
+    if spoof_corroborated:
         status = DetectionStatus.flagged
 
     # Quality score resolution (Phase 9 R3): use provided, compute from image, or fallback to confidence
@@ -318,8 +322,8 @@ async def create_detection(
         logger.exception(f"Error saving detection {req.event_id}: {e}")
         raise
 
-    # 1. Standard role-based alert evaluation (skip if presentation attack spoof is detected)
-    if not is_spoof:
+    # 1. Standard role-based alert evaluation (skip if a corroborated presentation attack is detected)
+    if not spoof_corroborated:
         should_alert, severity, reason = alert_meta_for_detection(status, profile, req.identity)
         if should_alert and severity and reason:
             alert = Alert(
@@ -336,18 +340,25 @@ async def create_detection(
             db.commit()
 
     # 2. Anti-Spoofing / Presentation Attack Alert & Audit Guard (Phase 9 R11)
-    if is_spoof:
-        spoof_alert = Alert(
-            id=str(uuid.uuid4()),
-            detection_id=detection.id,
-            camera_id=req.camera_id,
-            profile_id=profile_id,
-            timestamp=req_timestamp_ist,
-            severity="critical",
-            reason=f"Suspected Presentation Attack on camera '{req.camera_id}': {spoof_reason} (Liveness: {final_liveness:.2f})",
-            acknowledged=False,
-        )
-        db.add(spoof_alert)
+    if spoof_corroborated:
+        # One critical alert per camera per minute; every flagged detection and audit row is still kept.
+        recent_spoof_alert = db.query(Alert.id).filter(
+            Alert.camera_id == req.camera_id,
+            Alert.reason.ilike("Suspected Presentation Attack%"),
+            Alert.timestamp >= ist_now() - timedelta(seconds=60),
+        ).first()
+        if recent_spoof_alert is None:
+            spoof_alert = Alert(
+                id=str(uuid.uuid4()),
+                detection_id=detection.id,
+                camera_id=req.camera_id,
+                profile_id=profile_id,
+                timestamp=req_timestamp_ist,
+                severity="critical",
+                reason=f"Suspected Presentation Attack on camera '{req.camera_id}': {spoof_reason} (Liveness: {final_liveness:.2f})",
+                acknowledged=False,
+            )
+            db.add(spoof_alert)
 
         # Record Security Audit Log warning for SOC / Forensic Review
         audit_entry = AuditLog(
@@ -371,7 +382,7 @@ async def create_detection(
         )
         db.add(audit_entry)
         db.commit()
-    elif 0.0 < (detection.liveness_score or 0.0) < settings.liveness_alert_threshold:
+    elif not is_spoof and 0.0 < (detection.liveness_score or 0.0) < settings.liveness_alert_threshold:
         live_val = detection.liveness_score or 0.0
         spoof_alert = Alert(
             id=str(uuid.uuid4()),

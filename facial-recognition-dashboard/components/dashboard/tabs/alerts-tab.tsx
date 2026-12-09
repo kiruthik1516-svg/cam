@@ -103,7 +103,7 @@ function AlertSidebar() {
           action={<DataFreshness updatedAt={dataUpdatedAt} intervalMs={alertsPollMs} failed={isError} />}
         />
       </CardHeader>
-      <CardContent className="flex max-h-[720px] flex-col gap-2.5 overflow-y-auto p-3">
+      <CardContent className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
         {isError && (
           <FeedErrorNotice
             title={alerts ? 'Alert feed not updating' : 'Alert feed unavailable'}

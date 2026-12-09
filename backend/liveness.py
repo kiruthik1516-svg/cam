@@ -10,7 +10,8 @@ Provides multi-domain forensic checks on face thumbnails/crops:
 
 import base64
 import logging
-from typing import Optional, Tuple
+import os
+from typing import Optional, Set, Tuple
 import cv2
 import numpy as np
 from config import settings
@@ -72,7 +73,9 @@ def verify_server_liveness_and_image(
         s_mean = float(np.mean(s_chan))
 
         # Check for monochrome print or severely desaturated paper copy
-        is_monochrome = (cr_std < 2.5 and cb_std < 2.5) or (s_std < 6.0 and s_mean < 25.0)
+        # Genuinely grey means low SATURATION. Low Cr/Cb spread alone is normal for a small, smooth skin-tone crop
+        # (live data: all 177 false "monochrome" flags had mean saturation ~75), so it only counts together with it.
+        is_monochrome = s_mean < 25.0 and ((cr_std < 2.5 and cb_std < 2.5) or s_std < 6.0)
         if is_monochrome:
             chroma_score = 0.08
         else:
@@ -153,6 +156,10 @@ def verify_server_liveness_and_image(
         if is_flat:
             reasons.append(f"Flat/textureless printed medium detected (variance: {lap_var:.1f})")
 
+        # The edge node's own liveness model is an independent signal: a low score from it is reported as such.
+        if 0.0 < edge_score < threshold:
+            reasons.append(f"Edge liveness below threshold ({edge_score:.2f} < {threshold:.2f})")
+
         # Edge vs Server Mismatch Detection
         if edge_score > 0.65 and server_score < 0.38:
             reasons.append(
@@ -179,6 +186,42 @@ def verify_server_liveness_and_image(
         logger.warning("Error during server liveness analysis: %s", exc)
         is_spoof = (0.0 < edge_score < threshold)
         return edge_score, is_spoof, f"Liveness error: {exc}", bgr
+
+
+# --- Corroboration: when a liveness flag is trustworthy enough to alert on --------------------------------
+# Each heuristic above fires on its own for ordinary people in bright, washed-out rooms (white walls, overhead
+# lighting, tiny crops): in live data every false "presentation attack" came from ONE heuristic alone. A real print or
+# screen replay usually trips more than one, or shows the screen moire pattern. So a lone weak heuristic is recorded
+# but does not change the detection's status or raise a critical alert.
+SPOOF_MIN_CORROBORATING_KINDS = max(1, int(os.environ.get("LIVENESS_ALERT_MIN_KINDS", "2") or 2))
+
+_KIND_KEYWORDS = (
+    ("moire", "moir"),
+    ("monochrome", "monochrome"),
+    ("glare", "glare"),
+    ("flat", "flat/textureless"),
+    ("mismatch", "mismatch"),
+    ("edge", "edge liveness below"),
+)
+# Strong on their own: the screen-replay pattern, a truly grey crop (low saturation), or the edge node's own low score.
+# Glare, flat texture and a bare server score are weak: ordinary faces in bright rooms trigger them.
+_STRONG_ALONE = {"moire", "monochrome", "edge"}
+
+
+def classify_spoof_kinds(reason: Optional[str]) -> Set[str]:
+    """Which distinct heuristics fired, from the reason text produced by verify_server_liveness_and_image."""
+    text = (reason or "").lower()
+    return {kind for kind, needle in _KIND_KEYWORDS if needle in text}
+
+
+def spoof_is_corroborated(reason: Optional[str], is_spoof: bool = True) -> bool:
+    """True when a spoof verdict has enough independent evidence to flag the detection and alert."""
+    if not is_spoof:
+        return False
+    kinds = classify_spoof_kinds(reason)
+    if kinds & _STRONG_ALONE:
+        return True
+    return len(kinds) >= SPOOF_MIN_CORROBORATING_KINDS
 
 
 def verify_server_liveness(
