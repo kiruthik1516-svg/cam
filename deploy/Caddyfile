@@ -1,0 +1,44 @@
+# Reverse proxy for the production stack (docker-compose.prod.yml).
+# PUBLIC_HOST is a DNS name (Caddy fetches a Let's Encrypt certificate; ports 80 and 443 must be reachable)
+# or an IP / "localhost" (Caddy issues a certificate from its own CA; browsers show a one-time warning).
+{$PUBLIC_HOST:localhost} {
+	encode zstd gzip
+
+	# API + WebSockets go straight to FastAPI. The MJPEG camera streams must not be buffered.
+	# /health is public for uptime monitors, but only the shallow form (the deep probe lists internals).
+	@health {
+		path /health
+		not query deep=*
+	}
+	@backend path /api/* /ws/*
+	handle @health {
+		reverse_proxy backend:1223
+	}
+	handle @backend {
+		reverse_proxy backend:1223 {
+			flush_interval -1
+			transport http {
+				read_timeout 0
+				write_timeout 0
+			}
+		}
+	}
+
+	# Everything else is the dashboard.
+	handle {
+		reverse_proxy frontend:3000
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "same-origin"
+		-Server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

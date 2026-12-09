@@ -1,13 +1,37 @@
 import type { ProfileRole } from '../types';
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:1223'
+/**
+ * "same-origin" (NEXT_PUBLIC_API_URL / NEXT_PUBLIC_WS_URL) means: the API and WebSockets are served from the same
+ * host and port as this page (a reverse proxy routes /api and /ws). The build then contains no host name at all,
+ * so one image runs on any machine, domain or IP.
+ */
+export const SAME_ORIGIN_MODE = 'same-origin'
+const RAW_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:1223'
+export const IS_SAME_ORIGIN = RAW_API_URL === SAME_ORIGIN_MODE
 
-export const WS_URL = process.env.NEXT_PUBLIC_WS_URL || 'ws://localhost:1223'
+export const API_URL = IS_SAME_ORIGIN ? '' : RAW_API_URL
+
+const RAW_WS_URL = process.env.NEXT_PUBLIC_WS_URL || 'ws://localhost:1223'
+export const WS_URL = RAW_WS_URL === SAME_ORIGIN_MODE ? '' : RAW_WS_URL
+
+/** Base of the WebSocket endpoints, e.g. "wss://host" (derived from the page address in same-origin mode). */
+export function getWsBase(): string {
+  if (WS_URL === '' && typeof window !== 'undefined') {
+    return `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}`
+  }
+  return WS_URL
+}
 
 export function getBackendUrl(path: string): string {
   if (path.startsWith('http')) return path
-  const base = API_URL.endsWith('/') ? API_URL.slice(0, -1) : API_URL
   const uri = path.startsWith('/') ? path : `/${path}`
+  if (IS_SAME_ORIGIN) {
+    // Browsers use the page's own origin. Server-side rendering has no page, so it talks to the backend directly.
+    return typeof window === 'undefined'
+      ? `${process.env.INTERNAL_BACKEND_URL || 'http://localhost:1223'}${uri}`
+      : uri
+  }
+  const base = API_URL.endsWith('/') ? API_URL.slice(0, -1) : API_URL
   return `${base}${uri}`
 }
 

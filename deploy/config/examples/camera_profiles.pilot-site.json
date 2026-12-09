@@ -1,0 +1,29 @@
+{
+  "_comment": "Example of per-camera tuning, keyed by camera id (from the pilot site). To use: copy over the camera_profiles.json inside the appdata volume and restart the backend. A camera without an entry uses 'defaults'. 'tiling': 'auto' tiles only when people are small in frame; 'on' always tiles (about 3x slower per frame).",
+  "defaults": {
+    "process_fps": 12.0,
+    "static_window_sec": 10.0,
+    "pose_conf": 0.38
+  },
+  "cameras": {
+    "lane": {
+      "pose_conf": 0.46,
+      "static_window_sec": 6.0,
+      "exclusion_areas": [
+        [0.80, 0.18, 0.94, 0.48]
+      ]
+    },
+    "reception": {
+      "pose_conf": 0.38,
+      "motion_gate_frac": 0.001,
+      "static_window_sec": 12.0
+    },
+    "lab": {
+      "tiling": "auto",
+      "pose_conf": 0.27,
+      "static_window_sec": 60.0,
+      "static_max_head_ratio": 0.0,
+      "static_max_mean_score": 0.25
+    }
+  }
+}

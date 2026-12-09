@@ -1,8 +1,8 @@
-import { WS_URL } from './config';
+import { getWsBase } from './config';
 
 const wsUrl = (path: string) => {
   const token = typeof window !== 'undefined' ? localStorage.getItem('sentinel_token') : null;
-  const base = `${WS_URL}/ws/${path}`;
+  const base = `${getWsBase()}/ws/${path}`;
   return token ? `${base}?token=${encodeURIComponent(token)}` : base;
 };
 

@@ -1,0 +1,41 @@
+[
+  {
+    "id": "rule_ppe_mandatory",
+    "name": "Mandatory Hard Hat & High-Vis Vest",
+    "description": "Requires all personnel inside equipment and hazard zones to wear approved hard hat and vest.",
+    "camera_ids": ["all"],
+    "zone_ids": ["ZONE_VALVES", "ZONE_MAIN_POWER", "ZONE_YELLOW_SWITCH", "TRENCH_EAST"],
+    "rule_type": "REQUIRED_OBJECTS",
+    "target_detector": "ppe_safety",
+    "required_labels": ["helmet", "vest"],
+    "severity": "high",
+    "cooldown_sec": 10.0,
+    "enabled": true
+  },
+  {
+    "id": "rule_no_phones_on_deck",
+    "name": "No Mobile Phones Near Main Power",
+    "description": "Flags mobile phone distraction across monitored zones and active cameras.",
+    "camera_ids": ["all"],
+    "zone_ids": ["all"],
+    "rule_type": "PROHIBITED_OBJECTS",
+    "target_detector": "mobile_distraction",
+    "prohibited_labels": ["cell phone", "phone"],
+    "severity": "high",
+    "cooldown_sec": 15.0,
+    "enabled": true
+  },
+  {
+    "id": "rule_fire_smoke_critical",
+    "name": "Emergency Fire & Smoke Alarm",
+    "description": "Instant plant-wide alert upon optical confirmation of smoke plume or flame.",
+    "camera_ids": ["all"],
+    "zone_ids": ["all"],
+    "rule_type": "HAZARD_PRESENCE",
+    "target_detector": "fire_smoke",
+    "hazard_labels": ["fire", "smoke", "flame"],
+    "severity": "critical",
+    "cooldown_sec": 5.0,
+    "enabled": false
+  }
+]

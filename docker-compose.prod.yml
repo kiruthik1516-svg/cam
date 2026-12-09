@@ -1,0 +1,190 @@
+# Production stack for any Docker host (Linux VM, cloud PC, on-site server, Docker Desktop). Nothing here is tied to a
+# site: cameras are added in the dashboard, the database is bundled (or any PostgreSQL you point DATABASE_URL at),
+# and the images contain no host name. Run `python scripts/preflight.py` first, then:
+#   docker compose -f docker-compose.prod.yml --env-file .env up -d --build
+#
+# Differences from docker-compose.yml (the single-PC pilot build):
+#   * source code is baked into the images (no host bind mounts, no host paths);
+#   * only Caddy publishes ports (HTTPS); backend, frontend, redis and the database stay on the private network;
+#   * dashboard and API share one origin, so the frontend image works unchanged on any host name or IP;
+#   * runtime config (camera tuning, detector flags, rules) lives in a named volume, seeded once from deploy/config;
+#   * container logs are size-capped so they cannot fill the disk.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      # DNS name -> Let's Encrypt certificate (ports 80/443 must be reachable); IP / localhost -> Caddy's own CA.
+      PUBLIC_HOST: ${PUBLIC_HOST:-localhost}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      edge:
+        ipv4_address: 172.30.0.2
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+    logging: *logging
+
+  # Bundled database (profile "localdb", on by default through COMPOSE_PROFILES in .env.production.example).
+  # To use a hosted PostgreSQL instead, set DATABASE_URL and remove localdb from COMPOSE_PROFILES.
+  postgres:
+    image: pgvector/pgvector:pg16
+    profiles: [localdb]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env for the bundled database}
+      POSTGRES_DB: facial_ops
+      TZ: ${TZ:-UTC}
+      PGTZ: ${TZ:-UTC}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [edge]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d facial_ops"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    environment:
+      TZ: ${TZ:-UTC}
+    networks: [edge]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    logging: *logging
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+        required: false          # absent when an external DATABASE_URL is used
+    environment:
+      ENVIRONMENT: production            # HTTPS-only session cookie, API docs off
+      DATABASE_URL: ${DATABASE_URL:-postgresql://postgres:${POSTGRES_PASSWORD:-}@postgres:5432/facial_ops}
+      REDIS_URL: redis://redis:6379/0
+      PORT: 1223
+      CORS_ORIGINS: https://${PUBLIC_HOST:-localhost}
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+      EDGE_API_KEY: ${EDGE_API_KEY:?set EDGE_API_KEY in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+      FACE_CROP_KEY: ${FACE_CROP_KEY:-}
+      STORE_ENROLLMENT_FACES: ${STORE_ENROLLMENT_FACES:-true}
+      DEBUG: "false"
+      API_DOCS_DISABLED: "true"
+      PPE_LAZY_CLASSIFY: "1"
+      HAZARD_SEED_DEFAULTS: "0"
+      ENABLE_FORENSIC_SEARCH: "true"
+      DISABLE_WEBCAM: "true"
+      # Optional: bootstrap cameras from a DVR/NVR. Leave empty and add cameras in the dashboard instead.
+      DVR_IP: ${DVR_IP:-}
+      DVR_USERNAME: ${DVR_USERNAME:-}
+      DVR_PASSWORD: ${DVR_PASSWORD:-}
+      DVR_RTSP_PORT: ${DVR_RTSP_PORT:-554}
+      DVR_RTSP_PATH: ${DVR_RTSP_PATH:-cam/realmonitor?channel={channel}&subtype=1}
+      DVR_CHANNELS: ${DVR_CHANNELS:-}
+      DVR_CAMERA_NAMES: ${DVR_CAMERA_NAMES:-}
+      DVR_CAMERA_DISPLAY_NAMES: ${DVR_CAMERA_DISPLAY_NAMES:-}
+      DVR_CAMERA_ZONES: ${DVR_CAMERA_ZONES:-}
+      FOOTAGE_ROOTS: /app/data
+      LEDGER_DB_PATH: /app/ledger/edge_ledger.db
+      PPE_MODEL_PATH: ${PPE_MODEL_PATH:-ppe_rfdetr_small_v1.onnx}
+      # Only the Caddy container (fixed address on the private network) may set X-Forwarded-For.
+      FORWARDED_ALLOW_IPS: 172.30.0.2
+      TZ: ${TZ:-UTC}
+    # Seed runtime config on first start only (never overwrites what an admin changed), then run the API.
+    command:
+      - sh
+      - -c
+      - >-
+        mkdir -p /app/backend/data &&
+        for f in /app/deploy/config/*.json; do
+        b=$$(basename "$$f");
+        [ -e "/app/backend/data/$$b" ] || cp "$$f" "/app/backend/data/$$b";
+        done;
+        exec uvicorn backend.main:app --host 0.0.0.0 --port 1223 --proxy-headers
+    volumes:
+      - ./models:/app/models:ro
+      - ./deploy:/app/deploy:ro
+      - appdata:/app/backend/data
+      - facedata:/app/data
+      - evidence:/app/incident_evidence_v2
+      - reports:/app/team_reports
+      - ledger:/app/ledger
+    networks: [edge]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:1223/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 180s
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+
+  frontend:
+    build:
+      context: ./facial-recognition-dashboard
+      dockerfile: Dockerfile
+      args:
+        # "same-origin": the browser talks to whatever host served the page, so no host name is baked into the image.
+        NEXT_PUBLIC_API_URL: same-origin
+        NEXT_PUBLIC_WS_URL: same-origin
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      INTERNAL_BACKEND_URL: http://backend:1223
+      DOCKER_CONTAINER: "true"
+      NODE_ENV: production
+      TZ: ${TZ:-UTC}
+    networks: [edge]
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+
+networks:
+  edge:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  caddy_data:
+  caddy_config:
+  pgdata:
+  appdata:
+  facedata:
+  evidence:
+  reports:
+  ledger:

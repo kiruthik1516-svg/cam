@@ -1,5 +1,7 @@
 # Pilot runbook (started 2026-12-10)
 
+> This runbook is for the single-PC pilot on PC A. Moving to a VM or cloud PC: see [DEPLOYMENT.md](DEPLOYMENT.md).
+
 ## Scope
 - **In scope:** live face recognition + alerts on **Reception (Front Desk)** and **Laboratory** only.
 - **Out of scope for the pilot:** PPE / safety rules (no ROI zones or rules configured), plant cameras (faces too small for

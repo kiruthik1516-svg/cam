@@ -1,0 +1,26 @@
+# SHA-256 manifest of the model weights the product needs. Weights are gitignored (large binaries): copy the
+# ./models folder from the build machine, then run `python scripts/preflight.py` to verify every file.
+# Columns: sha256  size-in-bytes  path (relative to the repo root)  tier
+#   required = live face recognition does not start without it
+#   optional = archive / PPE features only; a missing file is a warning
+# Hashes match models/README.md (YOLOX-S is byte-identical to the official 0.1.1rc0 release).
+c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063  35858002  models/yolox_s.onnx  required
+d869413ccfbc0ed027337c773f124d6362436239a83fd0a6e2d43b7a8377792e  21889761  models/rtmpose_s.onnx  required
+0bbc0e08b297ce385b67ad742fd7612947e855c8f50c625b94835f883a6e4102  7269196  models/face/face-detection-0204.bin  required
+33394c03a4c88cbcd2537c5d232c149b69f2a7ad406d85d2323d7303f17d7ee3  185457  models/face/face-detection-0204.xml  required
+21319b95e54181857f99e22dc32ec89770eca2969a1432cfa1594bffc94edd62  4427256  models/face/face-reidentification-retail-0095.bin  required
+6cf60c341452155e35c467510c6c50a96ade5b2bd8f88c5a90902e905d8a80c3  237585  models/face/face-reidentification-retail-0095.xml  required
+0700711ab6d1a738cc16fafda2b040de8e9e0cc8b13430ee3ddd6abbe8c81969  762464  models/face/landmarks-regression-retail-0009.bin  required
+636c547fd4d784d81be1be7bafc6376396aae60fa8e91664566ddc562f993f2c  43654  models/face/landmarks-regression-retail-0009.xml  required
+e748cf53a2cfa2cb8d453cc702c9f0267fa5a4726192f4769802c8179b0c2255  8049968  models/face/face-detection-0205.bin  optional
+7adb0d4c9af5152ce2abee74aafeb0be2daafea74b8494aea7a4508010ff8eab  845533  models/face/face-detection-0205.xml  optional
+827dd202bea64dd755ed2b767ef8625e89d84b27dd14ed53a9d194592fa90d3a  8552076  models/face/age-gender-recognition-retail-0013.bin  optional
+1f782803ee26efb41af72affad34b5c60ff736de60507dedeccaeb4f47b1b6c6  30902  models/face/age-gender-recognition-retail-0013.xml  optional
+8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4  232589  models/face/face_detection_yunet_2023mar.onnx  optional
+0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79  38696353  models/face/face_recognition_sface_2021dec.onnx  optional
+8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4  232589  models/candidates/auraface_v1/face_detection_yunet_2023mar.onnx  optional
+0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79  38696353  models/candidates/auraface_v1/face_recognition_sface_2021dec.onnx  optional
+bda7b9bc61290d315ad37fb272e50b0c97d37cd678b6083a77fa662f3ab45670  114291832  models/ppe_rfdetr_small_v1.onnx  optional
+3123a86adc7bb9844687c0200013aa64ff96e69b3f203dbac428c817003c3538  94689593  models/ppe_head_cls_v1_feat.onnx  optional
+b1675120e471c4c02b58f64462ab938799dd8449cbc452b9afec5bcc07ac3931  7424  models/ppe_helmet_lr_v1.npz  optional
+1651251cb6ef0c4f116bfd498bdf0388bfba3d05b64853ce23579369dead8b7d  6912  models/ppe_vest_lr_v1.npz  optional

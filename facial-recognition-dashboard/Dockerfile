@@ -15,6 +15,13 @@ ENV NODE_ENV=production
 ENV DOCKER_CONTAINER=true
 ENV INTERNAL_BACKEND_URL=http://backend:1223
 
+# Public URLs are inlined into the browser bundle at build time. Empty (the single-PC compose) keeps the
+# localhost defaults; docker-compose.prod.yml passes https://PUBLIC_HOST and wss://PUBLIC_HOST.
+ARG NEXT_PUBLIC_API_URL=
+ARG NEXT_PUBLIC_WS_URL=
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+ENV NEXT_PUBLIC_WS_URL=$NEXT_PUBLIC_WS_URL
+
 RUN corepack enable pnpm && pnpm config set ignore-scripts true && pnpm build
 
 FROM base AS runner
