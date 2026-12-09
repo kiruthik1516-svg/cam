@@ -98,15 +98,12 @@ def get_kpis(
         # Live: a camera is connected while it keeps pushing frames.
         live_ids = live_camera_ids(db)
         total_cameras = len(live_ids)
-        connected_cameras = len(live_ids & streaming_camera_ids())
-        if total_cameras == 0:
-            system_health = "yellow"
-        elif connected_cameras == total_cameras:
-            system_health = "green"
-        elif connected_cameras > 0:
-            system_health = "yellow"
-        else:
-            system_health = "yellow"
+        streaming_now = streaming_camera_ids()
+        connected_cameras = len(live_ids & streaming_now)
+        # Health is about the cameras that are switched ON, not the whole inventory: a 2-camera pilot with both
+        # feeds up is nominal, and "none of the expected cameras stream" is critical.
+        from camera_health import expected_camera_ids, system_health_for
+        system_health = system_health_for(expected_camera_ids(db), streaming_now)
     cameras_online = connected_cameras
     active_alerts = alert_q.filter(
         Alert.acknowledged == False

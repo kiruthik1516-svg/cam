@@ -396,6 +396,23 @@ async def lifespan(app: FastAPI):
         except Exception as exc:
             logger.warning("Could not launch retention background worker: %s", exc)
 
+    # Camera feed monitor: refreshes heartbeats and raises one "feed lost" alert per outage.
+    camera_health_task = None
+    try:
+        from camera_health import camera_health_background_worker
+        from database import SessionLocal as _HealthSessionLocal
+        from state import streaming_camera_ids
+
+        async def _notify_camera_health() -> None:
+            await manager.broadcast("alerts", {"refresh": True})
+            await manager.broadcast("kpis", {"refresh": True})
+
+        camera_health_task = asyncio.create_task(
+            camera_health_background_worker(_HealthSessionLocal, streaming_camera_ids, _notify_camera_health)
+        )
+    except Exception as exc:
+        logger.warning("Could not launch camera health monitor: %s", exc)
+
     # Launch live background RTSP capture workers for all registered camera streams
     try:
         from rtsp_stream_manager import rtsp_stream_manager
@@ -424,6 +441,12 @@ async def lifespan(app: FastAPI):
             await retention_task
         except asyncio.CancelledError:
             pass
+    if camera_health_task:
+        camera_health_task.cancel()
+        try:
+            await camera_health_task
+        except asyncio.CancelledError:
+            pass
 
     await manager.shutdown()
     for pipeline in camera_pipelines.values():
@@ -444,14 +467,17 @@ async def lifespan(app: FastAPI):
 
 # Interactive API docs list every route; keep them off in production.
 _is_production = os.environ.get("ENVIRONMENT", "development").lower() in ("production", "prod")
+# API_DOCS_DISABLED hides only the docs (ENVIRONMENT=production also makes the login cookie HTTPS-only, which breaks
+# plain-HTTP LAN access to the dashboard).
+_docs_off = _is_production or os.environ.get("API_DOCS_DISABLED", "").strip().lower() in ("1", "true", "yes", "on")
 
 app = FastAPI(
     title=settings.api_title,
     version=settings.api_version,
     lifespan=lifespan,
-    docs_url=None if _is_production else "/docs",
-    redoc_url=None if _is_production else "/redoc",
-    openapi_url=None if _is_production else "/openapi.json",
+    docs_url=None if _docs_off else "/docs",
+    redoc_url=None if _docs_off else "/redoc",
+    openapi_url=None if _docs_off else "/openapi.json",
 )
 
 from auth import router as auth_router

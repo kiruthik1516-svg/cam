@@ -63,6 +63,8 @@ def parse_capture_source(source: Optional[str], camera_id: str = "") -> Optional
 
 # Live recognition: calibrated separately for crisp identity matching vs unknown crop capture.
 LIVE_RECOGNITION_THRESHOLD = float(os.environ.get("LIVE_RECOGNITION_THRESHOLD", "0.52"))
+# Max AI frames per second per camera; 0 = unlimited (the AI loop otherwise runs as fast as the CPU allows).
+LIVE_AI_MAX_FPS = float(os.environ.get("LIVE_AI_MAX_FPS", "0") or 0)
 LIVE_RECOGNITION_MIN_SIZE = int(os.environ.get("LIVE_RECOGNITION_MIN_SIZE", "24"))
 LIVE_RECOGNITION_MIN_DET_SCORE = float(os.environ.get("LIVE_RECOGNITION_MIN_DET_SCORE", "0.60"))
 LIVE_RECOGNITION_MIN_QUALITY = float(os.environ.get("LIVE_RECOGNITION_MIN_QUALITY", "32.0"))
@@ -158,6 +160,10 @@ class RtspCameraWorker:
         self._track_unknown_strikes: Dict[int, int] = {}
         # Near-miss gallery candidates per track, confirmed only when several frames agree (soft_identity.py).
         self._soft_identity = SoftIdentityEvidence()
+        self._ai_frames: int = 0
+        self._ai_busy_seconds: float = 0.0
+        self._ai_stats_at: float = time.time()
+        self._ai_stage_seconds: Dict[str, float] = {}
         self._last_log_time: Dict[str, float] = {}
         self._layer_cooldowns: Dict[str, float] = {}
         self._person_stage = None
@@ -762,11 +768,13 @@ class RtspCameraWorker:
                 self._last_ai_scan_at = now
             stage = self._get_person_stage()
             person_obs = []
+            _tm0 = time.perf_counter()
             if active_ai and stage is not None:
                 try:
                     person_obs = stage.process(frame, now)
                 except Exception as pexc:
                     logger.debug("PersonStage error on %s: %s", self.camera_id, pexc)
+            _tm1 = _tm2 = _tm3 = time.perf_counter()  # stage timers, see the "AI cadence" log line
 
             new_dets: List[Dict[str, Any]] = []
             det_extras: List[Tuple[Any, Optional[float], bool]] = []
@@ -801,6 +809,7 @@ class RtspCameraWorker:
                         min_score=stage1_min_score,
                         min_size=min_face_size,
                     )
+                _tm2 = time.perf_counter()
 
                 for f in faces:
                     bbox = [int(v) for v in f.get("bbox", [])]
@@ -884,6 +893,8 @@ class RtspCameraWorker:
                         "det_score": score,
                         "unknown_loggable": unknown_loggable,
                     })
+
+            _tm3 = time.perf_counter()
 
             # Evaluate faceless workers (PersonStage) + active VisionModelRegistry layers
             layer_hud: List[Dict[str, Any]] = []
@@ -1032,6 +1043,10 @@ class RtspCameraWorker:
                         self._persist_hazard_alarms(haz_alarms)
                 except Exception as hexc:
                     logger.debug("Live Hazard Shield step error on %s: %s", self.camera_id, hexc)
+
+            _tm4 = time.perf_counter()
+            for _k, _v in (("person", _tm1 - _tm0), ("facedet", _tm2 - _tm1), ("recog", _tm3 - _tm2), ("layers", _tm4 - _tm3)):
+                self._ai_stage_seconds[_k] = self._ai_stage_seconds.get(_k, 0.0) + max(0.0, _v)
 
             from engine_v2.pipeline_layers import face_matches_person_box
 
@@ -1413,14 +1428,36 @@ class RtspCameraWorker:
                 continue
 
             now = time.time()
+            t_start = time.perf_counter()
             _AI_CONCURRENCY.acquire()
             try:
                 if self._running:
                     self._process_ai_frame(frame, now)
             finally:
                 _AI_CONCURRENCY.release()
+            busy = time.perf_counter() - t_start
 
-            time.sleep(0.005)
+            # Cadence stats: one log line a minute per camera, to size the machine and tune LIVE_AI_MAX_FPS.
+            self._ai_frames += 1
+            self._ai_busy_seconds += busy
+            if (now - self._ai_stats_at) >= 60.0:
+                span = max(1e-6, now - self._ai_stats_at)
+                n_frames = max(1, self._ai_frames)
+                stages = " ".join(f"{k}={1000.0 * v / n_frames:.0f}ms" for k, v in self._ai_stage_seconds.items())
+                logger.info(
+                    "AI cadence camera=%s ai_fps=%.2f avg_frame_ms=%.0f cap=%s stages: %s",
+                    self.camera_id, self._ai_frames / span,
+                    1000.0 * self._ai_busy_seconds / n_frames,
+                    LIVE_AI_MAX_FPS or "off", stages,
+                )
+                self._ai_frames, self._ai_busy_seconds, self._ai_stats_at = 0, 0.0, now
+                self._ai_stage_seconds = {}
+
+            # Optional cap on AI frames per second per camera (0 = unlimited). CPU use scales with this.
+            pause = 0.005
+            if LIVE_AI_MAX_FPS > 0:
+                pause = max(pause, (1.0 / LIVE_AI_MAX_FPS) - busy)
+            time.sleep(pause)
 
     def _process_loop(self) -> None:
         """Fast 20 FPS HUD compositor & JPEG encoder (decoupled from heavy AI inference)."""

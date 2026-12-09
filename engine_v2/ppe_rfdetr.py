@@ -388,8 +388,11 @@ class RfdetrPPE:
         rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
         dets = merge_heads(self._detect(rgb))
         dets = dets + fallback_heads(dets)
-        self._classify_heads(rgb, [d for d in dets if d["label"] == "head" and d["score"] >= PART_THR])
-        self._check_vests(rgb, [d for d in dets if d["label"] == "vest" and d["score"] >= PART_THR])
+        # Helmet / vest verdicts cost a DINOv2 pass per head and vest; skip them when no PPE rule can use them
+        # (PPE_LAZY_CLASSIFY=1 and no enabled rule). People, heads and tracks do not depend on them.
+        if _classification_needed():
+            self._classify_heads(rgb, [d for d in dets if d["label"] == "head" and d["score"] >= PART_THR])
+            self._check_vests(rgb, [d for d in dets if d["label"] == "vest" and d["score"] >= PART_THR])
         workers = assign_parts(dets, frame_bgr.shape)
         low = [(_xyxy(d["box"]), d["score"]) for d in dets
                if d["label"] == "person" and TRACK_LOW_THR <= d["score"] < PERSON_THR]
@@ -421,6 +424,14 @@ def match_worker(workers: Sequence[Worker], person_box, keypoints: Optional[np.n
         return i / u if u > 0 else 0.0
     best = max(workers, key=lambda w: iou(w.box, person_box))
     return best if iou(best.box, person_box) >= 0.3 else None
+
+
+def _classification_needed() -> bool:
+    try:
+        from .ppe_policy import ppe_classification_needed
+        return ppe_classification_needed()
+    except Exception:
+        return True
 
 
 def is_rfdetr_model(path: Optional[Path]) -> bool:

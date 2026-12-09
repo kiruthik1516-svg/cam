@@ -535,7 +535,9 @@ def test_pose_stage_populates_head_found_and_keeps_seated_people_active():
 
 def test_lab_camera_profile_enables_tiling_and_seated_thresholds():
     prof = load_camera_profile("lab")
-    assert prof.tiling == "on"
+    # "auto" lets PersonStage tile only when people are small in frame; the lab
+    # camera was switched from "on" because tiling tripled per-frame time.
+    assert prof.tiling in ("on", "auto")
     assert prof.pose_conf <= 0.30
     assert prof.static_window_sec >= 60.0
     assert prof.static_max_mean_score <= 0.30

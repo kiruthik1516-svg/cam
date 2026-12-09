@@ -263,3 +263,80 @@ def test_installed_model_loads_with_the_retrained_helmet_rule(monkeypatch):
     assert d.rfdetr.helmet_rule == "retrained" and d.vest_color_heuristic is False
     res = d.evaluate_person_ppe(np.full((480, 640, 3), 128, np.uint8), (100, 50, 300, 450))
     assert res.compliant is None and res.details["backend"] == "rfdetr"      # empty grey frame: nobody found
+
+
+# --- skipping helmet / vest classification when no PPE rule can use it --------------------------------------------
+
+class CountingCls(FakeCls):
+    def __init__(self):
+        super().__init__()
+        self.runs = 0
+
+    def run(self, names, feeds):
+        self.runs += 1
+        return super().run(names, feeds)
+
+
+def _rule(**kw):
+    base = dict(enabled=True, rule_type="REQUIRED_OBJECTS", target_detector="ppe_safety", required_labels=["helmet"])
+    base.update(kw)
+    return SimpleNamespace(**base)
+
+
+def test_classification_runs_by_default(monkeypatch):
+    monkeypatch.delenv("PPE_LAZY_CLASSIFY", raising=False)
+    cls = CountingCls()
+    workers = _model(cls=cls).analyse(_bright_frame())
+    assert cls.runs > 0
+    assert rf.match_worker(workers, A).helmet is True
+
+
+def test_lazy_classify_skips_the_dinov2_pass_when_no_rule_exists(monkeypatch):
+    from engine_v2 import ppe_policy, vision_rules
+
+    monkeypatch.setenv("PPE_LAZY_CLASSIFY", "1")
+    monkeypatch.setattr(ppe_policy, "_layer_enabled", lambda source="live": True)
+    monkeypatch.setattr(vision_rules, "get_vision_rule_engine", lambda: SimpleNamespace(rules={}))
+    assert ppe_policy.ppe_classification_needed() is False
+
+    cls = CountingCls()
+    workers = _model(cls=cls).analyse(_bright_frame())
+    assert cls.runs == 0                                         # no feature extraction at all
+    a = rf.match_worker(workers, A)
+    assert a is not None and a.head_found is True                # people / heads / tracking are unaffected
+    assert a.helmet is None                                      # "can't tell": no verdict was computed
+
+
+def test_lazy_classify_turns_itself_back_on_when_a_ppe_rule_is_enabled(monkeypatch):
+    from engine_v2 import ppe_policy, vision_rules
+
+    monkeypatch.setenv("PPE_LAZY_CLASSIFY", "1")
+    monkeypatch.setattr(ppe_policy, "_layer_enabled", lambda source="live": True)
+    monkeypatch.setattr(vision_rules, "get_vision_rule_engine", lambda: SimpleNamespace(rules={"r1": _rule()}))
+    assert ppe_policy.ppe_classification_needed() is True
+    cls = CountingCls()
+    _model(cls=cls).analyse(_bright_frame())
+    assert cls.runs > 0
+
+
+@pytest.mark.parametrize("rule", [_rule(enabled=False), _rule(rule_type="FORBIDDEN_ZONE"), _rule(required_labels=["tractor"])])
+def test_lazy_classify_ignores_disabled_or_unrelated_rules(monkeypatch, rule):
+    from engine_v2 import ppe_policy, vision_rules
+
+    monkeypatch.setenv("PPE_LAZY_CLASSIFY", "1")
+    monkeypatch.setattr(ppe_policy, "_layer_enabled", lambda source="live": True)
+    monkeypatch.setattr(vision_rules, "get_vision_rule_engine", lambda: SimpleNamespace(rules={"r": rule}))
+    assert ppe_policy.ppe_classification_needed() is False
+
+
+def test_lazy_classify_is_safe_when_the_lookup_fails(monkeypatch):
+    from engine_v2 import ppe_policy, vision_rules
+
+    monkeypatch.setenv("PPE_LAZY_CLASSIFY", "1")
+    monkeypatch.setattr(ppe_policy, "_layer_enabled", lambda source="live": True)
+
+    def boom():
+        raise RuntimeError("rules unavailable")
+
+    monkeypatch.setattr(vision_rules, "get_vision_rule_engine", boom)
+    assert ppe_policy.ppe_classification_needed() is True        # on doubt: classify

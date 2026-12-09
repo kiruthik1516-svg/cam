@@ -14,6 +14,7 @@ Zones are compared case-insensitively against the camera's zone name and any zon
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import dataclass, field
 from typing import Iterable, List, Optional
 
@@ -45,6 +46,32 @@ def _layer_enabled(source: str = "live") -> bool:
     except Exception as exc:
         logger.debug("PPE layer lookup failed: %s", exc)
         return False
+
+
+def ppe_classification_needed() -> bool:
+    """False only when PPE_LAZY_CLASSIFY is on AND no enabled PPE rule exists anywhere.
+
+    The RF-DETR pass also runs a DINOv2 feature extractor on every detected head and vest to decide helmet / vest
+    verdicts. Those verdicts are only used when a REQUIRED_OBJECTS rule applies, so a site without PPE rules can skip
+    the cost (seconds per frame in a crowded room). Any doubt or error means "needed".
+    """
+    if os.environ.get("PPE_LAZY_CLASSIFY", "").strip().lower() not in ("1", "true", "yes", "on"):
+        return True
+    try:
+        if not (_layer_enabled("live") or _layer_enabled("archive")):
+            return False
+        from .vision_rules import get_vision_rule_engine
+        for rule in get_vision_rule_engine().rules.values():
+            if not rule.enabled or rule.rule_type != "REQUIRED_OBJECTS":
+                continue
+            if rule.target_detector not in (None, "", PPE_LAYER_ID):
+                continue
+            if {canonical_item(lbl) for lbl in rule.required_labels} - {None}:
+                return True
+        return False
+    except Exception as exc:
+        logger.debug("PPE classification check failed, classifying: %s", exc)
+        return True
 
 
 def required_ppe(
