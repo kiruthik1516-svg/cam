@@ -1,6 +1,11 @@
 # Reverse proxy for the production stack (docker-compose.prod.yml).
 # PUBLIC_HOST is a DNS name (Caddy fetches a Let's Encrypt certificate; ports 80 and 443 must be reachable)
 # or an IP / "localhost" (Caddy issues a certificate from its own CA; browsers show a one-time warning).
+{
+	# Browsers send no server name when you connect to a bare IP; without this the TLS handshake fails.
+	default_sni {$PUBLIC_HOST:localhost}
+}
+
 {$PUBLIC_HOST:localhost} {
 	encode zstd gzip
 

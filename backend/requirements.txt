@@ -11,7 +11,8 @@ pgvector==0.3.0
 opencv-python-headless==4.10.0.84
 numpy==1.26.4
 onnxruntime==1.19.2
-openvino>=2024.0.0
+# Pinned: 2025.4.1 and 2026.5.1 crash (divide error) loading models on AMD EPYC cloud VMs; 2024.6.0 works.
+openvino==2024.6.0
 alembic>=1.13.0
 redis>=5.0.0
 sentry-sdk[fastapi]

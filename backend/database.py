@@ -129,6 +129,17 @@ def check_database_health() -> bool:
         return False
 
 
+def ensure_vector_extension():
+    """Enable pgvector before create_all: a fresh PostgreSQL has it off, so VECTOR columns would fail."""
+    if engine.dialect.name != "postgresql":
+        return
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+    except Exception as e:
+        logger.warning(f"Could not create vector extension (may already exist or lack superuser): {e}")
+
+
 def ensure_detection_event_id_column():
     """Upgrade legacy tables with columns added after initial release."""
     with engine.begin() as connection:

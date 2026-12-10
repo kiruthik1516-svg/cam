@@ -81,7 +81,7 @@ except Exception as e:
 from starlette.responses import StreamingResponse
 
 from config import settings
-from database import Base, engine, ensure_detection_event_id_column, get_db
+from database import Base, engine, ensure_detection_event_id_column, ensure_vector_extension, get_db
 from models import (
     Camera, Profile, Embedding, CameraTopologyEdge
 )
@@ -278,6 +278,7 @@ def _resolve_ledger_db_path() -> str:
 async def lifespan(app: FastAPI):
     """FastAPI lifespan context manager."""
     # Startup
+    ensure_vector_extension()
     Base.metadata.create_all(bind=engine)
     try:
         ensure_detection_event_id_column()
