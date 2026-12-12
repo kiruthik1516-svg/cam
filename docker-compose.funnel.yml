@@ -1,0 +1,17 @@
+# Local override for a VM published with Tailscale Funnel (no firewall ports needed).
+# Use: docker compose -f docker-compose.prod.yml -f docker-compose.funnel.yml --env-file .env up -d --build
+# Then: sudo tailscale funnel --bg http://127.0.0.1:3000
+#       sudo tailscale funnel --bg --set-path=/api http://127.0.0.1:1223/api
+#       sudo tailscale funnel --bg --set-path=/ws  http://127.0.0.1:1223/ws
+services:
+  backend:
+    ports:
+      - "127.0.0.1:1223:1223"
+    environment:
+      # 172.30.0.2 is Caddy. Funnel's requests arrive from the network's gateway, which is the first address of
+      # the ip_range in docker-compose.prod.yml (172.30.0.128); .1 covers a Docker that keeps the subnet default.
+      # Without the gateway here every visitor looks like one address and shares the failed-login limit.
+      FORWARDED_ALLOW_IPS: 172.30.0.2,172.30.0.1,172.30.0.128
+  frontend:
+    ports:
+      - "127.0.0.1:3000:3000"
