@@ -76,6 +76,21 @@ services:
       retries: 5
     logging: *logging
 
+  # Stream relay (go2rtc 1.10.0, MIT licence). Pulls each camera once; the AI workers read its RTSP copy and the
+  # dashboard plays the camera's own compressed video through the backend's /ws/live/{camera_id} (login checked
+  # there). Its API and RTSP ports stay on the private network: never publish them, they carry camera passwords.
+  relay:
+    image: alexxit/go2rtc:1.10.0@sha256:1908d097d1747e52abc5d17b337869d8bc7c3929938b7d26606550b23287752f
+    restart: unless-stopped
+    volumes:
+      - ./deploy/go2rtc.yaml:/config/go2rtc.yaml:ro
+    environment:
+      TZ: ${TZ:-UTC}
+    networks: [edge]
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+
   backend:
     build:
       context: .
@@ -103,6 +118,8 @@ services:
       PPE_LAZY_CLASSIFY: "1"
       # Camera frames analysed at the same time. Raise on bigger machines (3 measured well on 8 vCPU).
       RTSP_MAX_CONCURRENT_AI: ${RTSP_MAX_CONCURRENT_AI:-2}
+      # Stream relay (service "relay"). Set to an empty value to read cameras directly and use MJPEG only.
+      STREAM_RELAY_URL: ${STREAM_RELAY_URL-http://relay:1984}
       HAZARD_SEED_DEFAULTS: "0"
       ENABLE_FORENSIC_SEARCH: "true"
       DISABLE_WEBCAM: "true"

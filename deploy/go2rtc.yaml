@@ -1,0 +1,14 @@
+# go2rtc stream relay for docker-compose.prod.yml. Streams are added at runtime by the backend
+# (PUT /api/streams), from the cameras in the database, so nothing site-specific lives here.
+# Only reachable on the private Docker network: the API lists camera URLs including passwords.
+api:
+  listen: ":1984"
+rtsp:
+  listen: ":8554"
+# Not used: browsers get video through the backend's authenticated /ws/live endpoint.
+webrtc:
+  listen: ""
+srtp:
+  listen: ""
+log:
+  level: warn

@@ -1048,6 +1048,7 @@ async def _mjpeg_frame_generator(camera_id: str):
     while True:
         # --- 1. Remote push via frame store (Render / cloud / RTSP worker) ---
         slot = get_frame_slot(camera_id)
+        slot.last_view_at = time.time()  # someone is watching: the worker encodes at full rate
         if slot.jpeg and _frame_is_stale(slot):
             # The producer stopped: say so instead of replaying the last frame as if it were live.
             yield (
@@ -1149,6 +1150,7 @@ async def stream_snapshot(camera_id: str):
     """Return a single JPEG snapshot of the latest annotated frame."""
     # Prefer frame store (cloud/Render), fall back to local pipeline
     slot = get_frame_slot(camera_id)
+    slot.last_view_at = time.time()  # snapshot polling counts as watching (full-rate frames for a few seconds)
     if slot.jpeg and not _frame_is_stale(slot):
         return StreamingResponse(
             iter([slot.jpeg]),
@@ -1387,4 +1389,85 @@ async def websocket_kpis(websocket: WebSocket):
             logger.info(f"KPI channel message: {data}")
     except WebSocketDisconnect:
         await manager.disconnect("kpis", websocket)
+
+
+LIVE_OVERLAY_INTERVAL_SECONDS = 0.25
+
+
+@app.websocket("/ws/live/{camera_id}")
+async def websocket_live_video(websocket: WebSocket, camera_id: str):
+    """Live camera video for the dashboard, via the stream relay.
+
+    ?v=src (default) is the camera's own stream, untouched; ?v=web and ?v=hd are H.264 copies for browsers that
+    cannot decode the camera's codec (see stream_relay.VARIANTS).
+
+    Binary messages are fMP4 fragments for Media Source Extensions; text messages are the relay's control
+    messages ({"type": "mse", ...}) plus {"type": "overlay", ...} with the current AI boxes, which the browser
+    draws over the video. Closes with 4404 when no relay is configured, so the dashboard falls back to MJPEG.
+    """
+    import stream_relay
+
+    if not await authenticate_ws(websocket):
+        await websocket.close(code=4001, reason="Unauthorized: invalid or missing token")
+        return
+    variant = websocket.query_params.get("v", "src")
+    if (
+        not stream_relay.enabled()
+        or not stream_relay.valid_name(camera_id)
+        or variant not in stream_relay.VARIANTS
+    ):
+        await websocket.close(code=4404, reason="Live relay not available for this camera")
+        return
+
+    import websockets
+    from rtsp_stream_manager import rtsp_stream_manager
+
+    await websocket.accept()
+    try:
+        async with websockets.connect(
+            stream_relay.ws_url(camera_id, variant), max_size=None, open_timeout=10, ping_interval=20,
+        ) as upstream:
+
+            async def browser_to_relay() -> None:
+                while True:
+                    message = await websocket.receive()
+                    if message.get("type") == "websocket.disconnect":
+                        return
+                    if message.get("text") is not None:
+                        await upstream.send(message["text"])
+
+            async def relay_to_browser() -> None:
+                async for data in upstream:
+                    if isinstance(data, bytes):
+                        await websocket.send_bytes(data)
+                    else:
+                        await websocket.send_text(data)
+
+            async def overlays() -> None:
+                last = None
+                while True:
+                    snap = rtsp_stream_manager.overlay_snapshot(camera_id)
+                    if snap is not None:
+                        text = json.dumps(snap, separators=(",", ":"))
+                        if text != last:
+                            await websocket.send_text(text)
+                            last = text
+                    await asyncio.sleep(LIVE_OVERLAY_INTERVAL_SECONDS)
+
+            tasks = [asyncio.create_task(t()) for t in (browser_to_relay, relay_to_browser, overlays)]
+            done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for t in pending:
+                t.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+            for t in done:
+                exc = t.exception()
+                if exc is not None and not isinstance(exc, (WebSocketDisconnect, websockets.ConnectionClosed)):
+                    logger.debug("Live video for %s ended: %s", camera_id, exc)
+    except (OSError, asyncio.TimeoutError, websockets.WebSocketException) as exc:
+        logger.warning("Live relay connection failed for %s: %s", camera_id, exc)
+    finally:
+        try:
+            await websocket.close()
+        except Exception:
+            pass
 

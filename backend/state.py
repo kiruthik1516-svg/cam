@@ -33,6 +33,7 @@ class _FrameSlot:
     last_frame_at: float = 0.0   # time.time() of the latest pushed frame, 0.0 = never
     frame_seq: int = 0           # monotonic counter incremented on each encoded frame
     registered: bool = False     # Camera row created for this live camera
+    last_view_at: float = 0.0    # time.time() of the latest MJPEG/snapshot read; drives full-rate JPEG encoding
 
 # Populated lazily; access only from the event-loop thread.
 _frame_store: Dict[str, _FrameSlot] = {}

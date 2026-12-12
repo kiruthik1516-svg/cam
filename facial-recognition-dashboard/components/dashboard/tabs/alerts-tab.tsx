@@ -77,6 +77,7 @@ import {
   Settings2,
 } from 'lucide-react'
 import { LineageDrawer } from '@/components/dashboard/lineage-drawer'
+import { LiveCameraVideo } from '@/components/dashboard/live-camera-video'
 
 const PAGE_SIZE = 8
 
@@ -213,30 +214,44 @@ function CameraStreamTile({
     return `${base}${sep}_t=${snapshotTs}`
   }, [camera.id, isLive, snapshotTs])
 
+  // Server-drawn MJPEG / snapshot frame: used in snapshot mode, and as the fallback for live video.
+  const tileImg = (
+    <img
+      ref={imgRef}
+      src={streamSrc}
+      alt={`Camera feed – ${camera.name}`}
+      className={cn(
+        "absolute inset-0 h-full w-full",
+        fitMode === 'contain' ? "object-contain" : "object-cover"
+      )}
+      onError={() => {
+        if (isLive) {
+          setIsLive(false)
+          setSnapshotTs(Date.now())
+        } else {
+          setStreamError(true)
+        }
+      }}
+    />
+  )
+
   return (
     <div
       ref={tileRef}
       className="group relative h-full w-full overflow-hidden rounded-sm border border-border/80 bg-black shadow-inner [&:fullscreen]:h-screen [&:fullscreen]:w-screen [&:fullscreen]:rounded-none [&:fullscreen]:border-0"
     >
-      {/* Live CCTV Video Frame */}
+      {/* Live CCTV Video Frame: camera's own video with browser-drawn AI boxes, else the MJPEG frame */}
       {!streamError ? (
-        <img
-          ref={imgRef}
-          src={streamSrc}
-          alt={`Camera feed – ${camera.name}`}
-          className={cn(
-            "absolute inset-0 h-full w-full",
-            fitMode === 'contain' ? "object-contain" : "object-cover"
-          )}
-          onError={() => {
-            if (isLive) {
-              setIsLive(false)
-              setSnapshotTs(Date.now())
-            } else {
-              setStreamError(true)
-            }
-          }}
-        />
+        isLive && camera.status !== 'offline' ? (
+          <LiveCameraVideo
+            cameraId={camera.id}
+            fit={fitMode}
+            className="absolute inset-0 h-full w-full"
+            fallback={tileImg}
+          />
+        ) : (
+          tileImg
+        )
       ) : (
         /* Fallback when stream is unreachable */
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-muted/10">
@@ -1782,27 +1797,47 @@ function FocusedCameraView({
         )}
       >
         {!streamError ? (
-          <img
-            src={streamSrc}
-            alt={`Focused camera feed – ${camera.name}`}
-            draggable={false}
-            className={cn(
-              "pointer-events-none transition-transform duration-75",
-              fitMode === 'contain' ? "max-h-full max-w-full object-contain" : "h-full w-full object-cover"
-            )}
-            style={{
-              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-              transformOrigin: 'center center',
-            }}
-            onError={() => {
-              if (isLive && !useSnapshotFallback) {
-                setUseSnapshotFallback(true)
-                setSnapshotTs(Date.now())
-              } else {
-                setStreamError(true)
-              }
-            }}
-          />
+          (() => {
+            const focusImg = (
+              <img
+                src={streamSrc}
+                alt={`Focused camera feed – ${camera.name}`}
+                draggable={false}
+                className={cn(
+                  "pointer-events-none transition-transform duration-75",
+                  fitMode === 'contain' ? "max-h-full max-w-full object-contain" : "h-full w-full object-cover"
+                )}
+                style={{
+                  transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                  transformOrigin: 'center center',
+                }}
+                onError={() => {
+                  if (isLive && !useSnapshotFallback) {
+                    setUseSnapshotFallback(true)
+                    setSnapshotTs(Date.now())
+                  } else {
+                    setStreamError(true)
+                  }
+                }}
+              />
+            )
+            // Live: camera's own video with AI boxes (zoom/pan apply to both); MJPEG is the fallback.
+            return isLive && !useSnapshotFallback && camera.status !== 'offline' ? (
+              <LiveCameraVideo
+                cameraId={camera.id}
+                fit={fitMode}
+                quality="full"
+                className="pointer-events-none h-full w-full transition-transform duration-75"
+                style={{
+                  transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                  transformOrigin: 'center center',
+                }}
+                fallback={focusImg}
+              />
+            ) : (
+              focusImg
+            )
+          })()
         ) : (
           <div className="flex flex-col items-center justify-center gap-2 bg-muted/10 p-8 rounded-lg">
             <Video className="size-12 text-muted-foreground/40" />

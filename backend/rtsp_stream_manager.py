@@ -65,6 +65,9 @@ def parse_capture_source(source: Optional[str], camera_id: str = "") -> Optional
 LIVE_RECOGNITION_THRESHOLD = float(os.environ.get("LIVE_RECOGNITION_THRESHOLD", "0.52"))
 # Max AI frames per second per camera; 0 = unlimited (the AI loop otherwise runs as fast as the CPU allows).
 LIVE_AI_MAX_FPS = float(os.environ.get("LIVE_AI_MAX_FPS", "0") or 0)
+# Server-drawn MJPEG/snapshot frames: full rate while viewed within this many seconds, else one per interval.
+JPEG_VIEWER_GRACE_SECONDS = float(os.environ.get("JPEG_VIEWER_GRACE_SECONDS", "5") or 5)
+JPEG_IDLE_INTERVAL_SECONDS = float(os.environ.get("JPEG_IDLE_INTERVAL_SECONDS", "1") or 1)
 LIVE_RECOGNITION_MIN_SIZE = int(os.environ.get("LIVE_RECOGNITION_MIN_SIZE", "24"))
 LIVE_RECOGNITION_MIN_DET_SCORE = float(os.environ.get("LIVE_RECOGNITION_MIN_DET_SCORE", "0.60"))
 LIVE_RECOGNITION_MIN_QUALITY = float(os.environ.get("LIVE_RECOGNITION_MIN_QUALITY", "32.0"))
@@ -147,6 +150,8 @@ class RtspCameraWorker:
         self._latest_ai_frame: Optional[np.ndarray] = None
         self._frame_lock = threading.Lock()
         self._hud_lock = threading.Lock()
+        self.source_url = rtsp_url             # the camera's own address (rtsp_url may be the relay's copy)
+        self._frame_wh: Tuple[int, int] = (0, 0)  # size of the latest frame, for browser-drawn overlays
         self._grab_thread: Optional[threading.Thread] = None
         self._process_thread: Optional[threading.Thread] = None
         self._ai_thread: Optional[threading.Thread] = None
@@ -696,6 +701,10 @@ class RtspCameraWorker:
             )
 
         while self._running:
+            if not is_webcam and self.rtsp_url != self.source_url:
+                # Reading the relay's copy: (re)register first, so a restarted relay gets its streams back.
+                import stream_relay
+                stream_relay.register(self.camera_id, self.source_url)
             if is_webcam and os.name == "nt":
                 cap = cv2.VideoCapture(capture_target, cv2.CAP_DSHOW)
                 if not cap.isOpened():
@@ -733,6 +742,7 @@ class RtspCameraWorker:
                 with self._frame_lock:
                     self._latest_raw_frame = frame
                     self._latest_ai_frame = frame
+                    self._frame_wh = (int(frame.shape[1]), int(frame.shape[0]))
 
                 if is_webcam:
                     time.sleep(0.015)
@@ -1466,12 +1476,76 @@ class RtspCameraWorker:
                 pause = max(pause, (1.0 / LIVE_AI_MAX_FPS) - busy)
             time.sleep(pause)
 
+    def overlay_snapshot(self) -> Dict[str, Any]:
+        """Boxes and labels currently shown for this camera, as plain JSON-ready data.
+
+        Same freshness rules as the server-drawn HUD in _process_loop, so browser overlays match it.
+        """
+        now = time.time()
+        with self._frame_lock:
+            w, h = self._frame_wh
+        with self._hud_lock:
+            ai_age = now - self._cached_ai_at
+            dets = list(self._cached_detections) if ai_age <= 2.2 else []
+            tracks = list(self._cached_person_tracks) if ai_age <= 2.8 else []
+            layers = list(self._cached_layer_objects) if ai_age <= 2.2 else []
+
+        def box(b: Any) -> List[int]:
+            return [int(v) for v in b]
+
+        zones: List[Dict[str, Any]] = []
+        try:
+            from engine_v2.live_telemetry import get_live_telemetry_coordinator
+            for z in get_live_telemetry_coordinator().overlay_zones(self.camera_id, now=now):
+                poly = [[float(p[0]), float(p[1])] for p in (z.get("polygon_uv") or [])]
+                if len(poly) >= 2:
+                    zones.append({"name": str(z.get("name", "")), "polygon": poly, "triggered": bool(z.get("triggered"))})
+        except Exception:
+            pass
+
+        return {
+            "type": "overlay",
+            "w": w,
+            "h": h,
+            "tracks": [
+                {
+                    "bbox": box(t["bbox"]),
+                    "id": t.get("track_id"),
+                    "identity": t.get("identity"),
+                    "recognized": bool(t.get("is_recognized")),
+                    "score": float(t.get("score") or 0.0),
+                    "static": bool(t.get("static")),
+                }
+                for t in tracks
+            ],
+            "faces": [
+                {
+                    "bbox": box(d["bbox"]),
+                    "name": str(d.get("name", "")),
+                    "score": float(d.get("score") or 0.0),
+                    "recognized": bool(d.get("is_recognized")),
+                }
+                for d in dets
+            ],
+            "objects": [
+                {"bbox": box(o["bbox"]), "label": str(o.get("label", "")), "conf": float(o.get("conf") or 0.0)}
+                for o in layers
+            ],
+            "zones": zones,
+        }
+
     def _process_loop(self) -> None:
-        """Fast 20 FPS HUD compositor & JPEG encoder (decoupled from heavy AI inference)."""
+        """Fast 20 FPS HUD compositor & JPEG encoder (decoupled from heavy AI inference).
+
+        Drawing and JPEG encoding run at full rate only while someone reads the MJPEG stream or snapshots
+        (slot.last_view_at). Otherwise one frame a second is encoded so snapshots, camera status and
+        evidence stay fresh, and the CPU goes to detection instead.
+        """
         slot = get_frame_slot(self.camera_id)
         fps_counter = 0
         fps_start = time.time()
         current_fps = 20.0
+        last_encoded_at = 0.0
 
         while self._running:
             t0 = time.perf_counter()
@@ -1485,6 +1559,11 @@ class RtspCameraWorker:
                 continue
 
             now = time.time()
+            watched = (now - getattr(slot, "last_view_at", 0.0)) <= JPEG_VIEWER_GRACE_SECONDS
+            if not watched and (now - last_encoded_at) < JPEG_IDLE_INTERVAL_SECONDS:
+                time.sleep(0.02)
+                continue
+            last_encoded_at = now
             with self._hud_lock:
                 ai_age = now - self._cached_ai_at
                 hud_dets = list(self._cached_detections) if ai_age <= 2.2 else []
@@ -1653,13 +1732,21 @@ class RtspStreamManager:
             normalized_url = rtsp_url.strip() if rtsp_url else ("webcam:0" if camera_id == "webcam" else "")
             if camera_id in self._workers:
                 existing = self._workers[camera_id]
-                if existing.rtsp_url == normalized_url and (not camera_name or existing.camera_name == camera_name):
+                if (
+                    getattr(existing, "source_url", existing.rtsp_url) == normalized_url
+                    and (not camera_name or existing.camera_name == camera_name)
+                ):
                     return
                 existing.stop()
 
+            # With a stream relay, the camera is pulled from the DVR once and this worker reads the relay's copy
+            # (same video, untouched); browsers play the same copy. Falls back to the camera itself.
+            import stream_relay
+            capture = stream_relay.capture_url(camera_id, normalized_url) if parsed[0] != "webcam" else normalized_url
+
             worker = RtspCameraWorker(
                 camera_id=camera_id,
-                rtsp_url=normalized_url,
+                rtsp_url=capture,
                 camera_name=camera_name,
                 zone=zone,
                 detector=self.detector,
@@ -1667,9 +1754,16 @@ class RtspStreamManager:
                 det_logger=self.det_logger,
                 db_session_factory=self.db_session_factory,
             )
+            worker.source_url = normalized_url
             self._load_worker_config_from_db(worker)
             self._workers[camera_id] = worker
             worker.start()
+
+    def overlay_snapshot(self, camera_id: str) -> Optional[Dict[str, Any]]:
+        """Current boxes and labels for one camera, for overlays drawn by the browser on live video."""
+        with self._lock:
+            worker = self._workers.get(camera_id)
+        return worker.overlay_snapshot() if worker is not None else None
 
     def _load_worker_config_from_db(self, worker: RtspCameraWorker) -> None:
         """Apply persisted global ModelThreshold defaults and active CameraConfig row to a worker."""
