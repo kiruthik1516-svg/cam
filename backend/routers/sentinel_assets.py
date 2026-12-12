@@ -144,7 +144,7 @@ def get_active_dwell_alarms(camera_id: Optional[str] = Query(None, description="
 
 
 @router.post("/assets/telemetry", status_code=status.HTTP_201_CREATED)
-async def record_asset_telemetry(event: AssetTelemetryEvent, db: Session = Depends(get_db)):
+def record_asset_telemetry(event: AssetTelemetryEvent, db: Session = Depends(get_db)):  # sync: worker thread
     """Ingests external asset movement, dwell, or capacity events into the PostgreSQL/SQLite ledger."""
     now = ist_now()
     session_id = f"ASSET-{event.zone_id}-{event.asset_id}-{now.strftime('%Y%m%d%H%M%S')}"
@@ -182,7 +182,7 @@ async def record_asset_telemetry(event: AssetTelemetryEvent, db: Session = Depen
     ))
     db.commit()
 
-    await manager.broadcast("alerts", {
+    manager.broadcast_sync("alerts", {
         "type": "ASSET_UPDATE",
         "event_type": event.event_type,
         "asset_id": event.asset_id,

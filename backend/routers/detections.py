@@ -32,20 +32,22 @@ router = APIRouter(tags=['Detections'])
 
 
 @router.post("/api/detections", response_model=DetectionResponse)
-async def create_detection(
+def create_detection(
     req: DetectionCreateRequest,
     db: Session = Depends(get_db),
     api_key: str = Depends(verify_edge_node)
 ):
     """
     Endpoint for edge node to push detection logs.
-    
+
     Idempotency: If event_id is provided, uses it as an idempotency key.
     Retransmitting the same detection with the same event_id returns existing record.
+
+    A plain (sync) function on purpose: FastAPI runs it in a worker thread. Saving one detection takes
+    about 20 database round trips; as an async function those ran on the event loop and stalled every
+    camera stream, page and WebSocket until the save finished.
     """
     verify_camera_access(api_key, req.camera_id)
-
-    import asyncio
 
     # Ensure timestamp is explicitly strictly IST naive wall-clock time for TIMESTAMP WITHOUT TIME ZONE
     if req.timestamp.tzinfo is None:
@@ -443,9 +445,10 @@ async def create_detection(
 
     face_log = build_face_log_payload(detection, camera, profile)
 
-    # Broadcast face log directly (frontend expects detection fields at message.data)
-    asyncio.create_task(manager.broadcast("alerts", face_log))
-    asyncio.create_task(manager.broadcast("kpis", {"refresh": True}))
+    # Broadcast face log directly (frontend expects detection fields at message.data).
+    # broadcast_sync hands the send to the event loop; this function runs in a worker thread.
+    manager.broadcast_sync("alerts", face_log)
+    manager.broadcast_sync("kpis", {"refresh": True})
 
     resp = DetectionResponse.model_validate(detection)
     resp.sync_info = sync_info
@@ -457,18 +460,18 @@ async def create_detection(
 
 
 @router.post("/api/detections/batch", response_model=List[DetectionResponse])
-async def create_detections_batch(
+def create_detections_batch(
     reqs: DetectionBatchRequest,
     db: Session = Depends(get_db),
     edge_id: str = Depends(verify_edge_node)
 ):
     """
-    Ingest a batch of detections efficiently.
+    Ingest a batch of detections efficiently (in a worker thread, like create_detection).
     """
     responses = []
     for req in reqs.detections:
         try:
-            resp = await create_detection(req, db, edge_id)
+            resp = create_detection(req, db, edge_id)
             responses.append(resp)
         except Exception as e:
             logger.error(f"Failed to process event in batch {req.event_id}: {e}")

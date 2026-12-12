@@ -172,13 +172,18 @@ async def retention_background_worker():
             delay = settings.retention_worker_interval_seconds
             if settings.detection_image_retention_days > 0:
                 from database import SessionLocal
-                with SessionLocal() as db:
-                    res = purge_expired_biometrics(
-                        db=db,
-                        retention_days=settings.detection_image_retention_days,
-                        preserve_flagged_alerts=True,
-                    )
-                    logger.info("[Retention Worker] Auto-purge finished: %s", res)
+
+                def _purge():
+                    with SessionLocal() as db:
+                        return purge_expired_biometrics(
+                            db=db,
+                            retention_days=settings.detection_image_retention_days,
+                            preserve_flagged_alerts=True,
+                        )
+
+                # In a worker thread: a purge over a remote database would otherwise stall the event loop.
+                res = await asyncio.to_thread(_purge)
+                logger.info("[Retention Worker] Auto-purge finished: %s", res)
         except asyncio.CancelledError:
             logger.info("Retention background worker received cancellation signal; stopping.")
             break

@@ -362,7 +362,7 @@ def require_admin(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
 
 
 @router.post("/login")
-async def login_for_access_token(
+def login_for_access_token(  # sync on purpose: its database calls must not block the event loop
     request: Request,
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db),
@@ -494,7 +494,7 @@ async def login_for_access_token(
 
 
 @router.post("/logout")
-async def logout(request: Request, db: Session = Depends(get_db)):
+def logout(request: Request, db: Session = Depends(get_db)):  # sync: runs in a worker thread
     """Log out current user: revokes the token and clears the auth cookie (solves S1)."""
     auth_header = request.headers.get("Authorization")
     token = None
