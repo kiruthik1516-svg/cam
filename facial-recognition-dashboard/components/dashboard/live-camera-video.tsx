@@ -1,8 +1,45 @@
 'use client'
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { liveVideoSupported, startLivePlayer, type LiveQuality, type OverlayData } from '@/lib/realtime/mse-live'
+
+// The last picture of each camera, kept so that a reconnect or a remount shows it instead of a black tile.
+const lastPictures = new Map<string, HTMLCanvasElement>()
+
+function keepPicture(cameraId: string, video: HTMLVideoElement) {
+  if (video.readyState < 2 || !video.videoWidth) return
+  const canvas = lastPictures.get(cameraId) ?? document.createElement('canvas')
+  canvas.width = video.videoWidth
+  canvas.height = video.videoHeight
+  canvas.getContext('2d')?.drawImage(video, 0, 0)
+  lastPictures.set(cameraId, canvas)
+}
+
+// Cameras whose tile has had no new picture for a while, so the wall can say so in one place.
+const silentCameras = new Set<string>()
+const silentListeners = new Set<() => void>()
+let silentSnapshot: readonly string[] = []
+
+function reportSilent(cameraId: string, silent: boolean) {
+  if (silentCameras.has(cameraId) === silent) return
+  if (silent) silentCameras.add(cameraId)
+  else silentCameras.delete(cameraId)
+  silentSnapshot = [...silentCameras].sort()
+  silentListeners.forEach((listener) => listener())
+}
+
+function subscribeSilent(listener: () => void) {
+  silentListeners.add(listener)
+  return () => { silentListeners.delete(listener) }
+}
+
+const noneSilent: readonly string[] = []
+
+/** Ids of the cameras on screen that have shown no new picture for 10 seconds. */
+export function useSilentCameras(): readonly string[] {
+  return useSyncExternalStore(subscribeSilent, () => silentSnapshot, () => noneSilent)
+}
 
 /**
  * Live camera video (camera's own stream through the relay) with the AI's boxes drawn on top.
@@ -29,15 +66,49 @@ export function LiveCameraVideo({
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const overlayRef = useRef<OverlayData | null>(null)
+  const hasPlayedRef = useRef(false)
+  const holdRef = useRef<HTMLCanvasElement>(null)
+  const whyRef = useRef<string | undefined>(undefined)
+  // True while the tile shows the kept picture because no new one has arrived yet.
+  const [holding, setHolding] = useState(false)
   const [useFallback, setUseFallback] = useState(() => !liveVideoSupported())
   const [visible, setVisible] = useState(true)
   const [attempt, setAttempt] = useState(0)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  // Say on the tile when its picture has stopped or has fallen well behind. Lives here, not in the player, so that it
+  // keeps counting across reconnects.
+  useEffect(() => {
+    if (useFallback || !visible) return
+    let frames = -1
+    let still = 0
+    const timer = setInterval(() => {
+      const video = videoRef.current
+      if (!video || document.hidden) return
+      const now = video.getVideoPlaybackQuality?.().totalVideoFrames ?? video.currentTime
+      // A reconnect sets the count back to zero: that is not a new picture, so keep counting through it.
+      still = now === frames || now === 0 ? still + 1 : 0
+      frames = now
+      const behind = video.buffered.length ? video.buffered.end(video.buffered.length - 1) - video.currentTime : 0
+      // A tile that has never played is still connecting: give it longer before calling it dead.
+      const dead = still >= (hasPlayedRef.current ? 4 : 20)
+      setNotice(dead ? `No video for ${still} s` : behind > 10 ? `Delayed ${Math.round(behind)} s` : null)
+      reportSilent(cameraId, dead && still >= 10)
+    }, 1000)
+    return () => {
+      clearInterval(timer)
+      reportSilent(cameraId, false)
+      setNotice(null)
+    }
+  }, [cameraId, useFallback, visible])
 
   // Reset when the camera changes.
   useEffect(() => {
     setUseFallback(!liveVideoSupported())
     setAttempt(0)
     overlayRef.current = null
+    hasPlayedRef.current = false
+    whyRef.current = undefined
   }, [cameraId])
 
   // Only stream while the tile is on screen.
@@ -54,22 +125,45 @@ export function LiveCameraVideo({
     const video = videoRef.current
     if (useFallback || !visible || !video) return
     let retryTimer: ReturnType<typeof setTimeout> | null = null
+    let frameRequest: number | null = null
+    const kept = lastPictures.get(cameraId)
+    const hold = holdRef.current
+    if (kept && hold) {
+      hold.width = kept.width
+      hold.height = kept.height
+      hold.getContext('2d')?.drawImage(kept, 0, 0)
+      setHolding(true)
+    } else {
+      setHolding(false)
+    }
     const stop = startLivePlayer(video, cameraId, {
       onOverlay: (data) => {
         overlayRef.current = data
         draw()
       },
-      onFail: (reason, everPlayed) => {
-        // A stream that played and then dropped reconnects; one that never started uses MJPEG.
-        if (everPlayed || reason === 'stalled') {
-          retryTimer = setTimeout(() => setAttempt((a) => a + 1), 1500)
+      onPlaying: () => {
+        hasPlayedRef.current = true
+        // Uncover only once a new picture is really on screen: 'playing' can come a moment before it.
+        if (typeof video.requestVideoFrameCallback === 'function') {
+          frameRequest = video.requestVideoFrameCallback(() => setHolding(false))
+        } else {
+          setHolding(false)
+        }
+      },
+      onStopping: () => keepPicture(cameraId, video),
+      onFail: (reason) => {
+        // A tile that has shown live video reconnects, however often; one that never could uses MJPEG.
+        if (hasPlayedRef.current || reason === 'stalled') {
+          whyRef.current = reason
+          retryTimer = setTimeout(() => setAttempt((a) => a + 1), 300)
         } else {
           setUseFallback(true)
         }
       },
-    }, quality)
+    }, quality, whyRef.current)
     return () => {
       if (retryTimer) clearTimeout(retryTimer)
+      if (frameRequest !== null) video.cancelVideoFrameCallback?.(frameRequest)
       stop()
     }
   }, [cameraId, quality, useFallback, visible, attempt])
@@ -180,7 +274,21 @@ export function LiveCameraVideo({
         data-camera-id={cameraId}
         className={cn('absolute inset-0 h-full w-full', fit === 'contain' ? 'object-contain' : 'object-cover')}
       />
+      <canvas
+        ref={holdRef}
+        className={cn(
+          'pointer-events-none absolute inset-0 h-full w-full',
+          fit === 'contain' ? 'object-contain' : 'object-cover',
+          !holding && 'hidden',
+        )}
+      />
       <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 h-full w-full" />
+      {(holding || notice) && (
+        // Say so: a held or late picture must not pass for a live one.
+        <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-sm bg-black/70 px-2 py-0.5 font-mono text-[10px] text-amber-300">
+          {notice ?? 'Reconnecting…'}
+        </div>
+      )}
     </div>
   )
 }

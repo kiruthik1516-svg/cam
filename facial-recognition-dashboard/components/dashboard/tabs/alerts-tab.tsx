@@ -77,7 +77,7 @@ import {
   Settings2,
 } from 'lucide-react'
 import { LineageDrawer } from '@/components/dashboard/lineage-drawer'
-import { LiveCameraVideo } from '@/components/dashboard/live-camera-video'
+import { LiveCameraVideo, useSilentCameras } from '@/components/dashboard/live-camera-video'
 
 const PAGE_SIZE = 8
 
@@ -154,6 +154,21 @@ function CCTVTimestamp() {
   }, [])
 
   return <span suppressHydrationWarning>{formatTime(toIstIsoString(time))} IST</span>
+}
+
+// One line across the wall when pictures stop, so a dead link is not mistaken for a quiet site.
+function NoVideoBanner({ cameras }: { cameras: Array<{ id: string; name: string }> }) {
+  const silent = useSilentCameras()
+  if (silent.length === 0) return null
+  const names = silent.map((id) => cameras.find((c) => c.id === id)?.name || id)
+  const all = cameras.length > 1 && silent.length >= cameras.length
+  return (
+    <div role="alert" className="pointer-events-none absolute left-1/2 top-2 z-20 max-w-[90%] -translate-x-1/2 rounded border border-amber-400/60 bg-black/85 px-3 py-1.5 text-center font-mono text-xs text-amber-300 shadow-lg">
+      {all
+        ? 'No video from any camera. Check the camera link: the office internet and the PC that carries the cameras.'
+        : `No video from ${names.length === 1 ? names[0] : `${names.length} cameras: ${names.join(', ')}`}`}
+    </div>
+  )
 }
 
 // --- Single camera tile with live MJPEG feed --------------------------------
@@ -2382,6 +2397,7 @@ function CctvDvrStation({
   return (
     <div className={dvrContainerClasses}>
       <div className="relative flex-1 min-w-0 flex flex-col h-full">
+        <NoVideoBanner cameras={onlineCameras} />
         {focusedCamera ? (
           <FocusedCameraView
             camera={focusedCamera}

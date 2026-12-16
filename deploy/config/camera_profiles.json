@@ -2,7 +2,8 @@
   "defaults": {
     "process_fps": 12.0,
     "static_window_sec": 10.0,
-    "pose_conf": 0.38
+    "pose_conf": 0.38,
+    "track_max_gap_sec": 6.0
   },
   "cameras": {}
 }

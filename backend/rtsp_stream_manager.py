@@ -68,6 +68,9 @@ LIVE_AI_MAX_FPS = float(os.environ.get("LIVE_AI_MAX_FPS", "0") or 0)
 # Server-drawn MJPEG/snapshot frames: full rate while viewed within this many seconds, else one per interval.
 JPEG_VIEWER_GRACE_SECONDS = float(os.environ.get("JPEG_VIEWER_GRACE_SECONDS", "5") or 5)
 JPEG_IDLE_INTERVAL_SECONDS = float(os.environ.get("JPEG_IDLE_INTERVAL_SECONDS", "1") or 1)
+# How long boxes and names stay on screen after the AI result they came from. It must outlast the time between two AI
+# looks at one camera (about 3-4 s for 12 cameras on a CPU server), or every name blinks off between looks.
+OVERLAY_HOLD_SECONDS = float(os.environ.get("LIVE_OVERLAY_HOLD_SECONDS", "5") or 5)
 LIVE_RECOGNITION_MIN_SIZE = int(os.environ.get("LIVE_RECOGNITION_MIN_SIZE", "24"))
 LIVE_RECOGNITION_MIN_DET_SCORE = float(os.environ.get("LIVE_RECOGNITION_MIN_DET_SCORE", "0.60"))
 LIVE_RECOGNITION_MIN_QUALITY = float(os.environ.get("LIVE_RECOGNITION_MIN_QUALITY", "32.0"))
@@ -104,6 +107,38 @@ _AI_CONCURRENCY = threading.BoundedSemaphore(_default_ai_concurrency())
 _ZONE_INDEX = None
 _ZONE_INDEX_FACTORY = None
 _ZONE_INDEX_LOCK = threading.Lock()
+
+# Reloading ROI zones is a database round trip (about 0.35 s to a distant database). After the first load it runs
+# here, so that no camera's AI turn waits for it.
+_ZONE_REFRESH = ThreadPoolExecutor(max_workers=2, thread_name_prefix="zone-refresh")
+_ZONE_LOADED: set = set()
+_ZONE_REFRESHING: set = set()
+
+
+def _refresh_zones(key: str, sync, session_factory, *args) -> None:
+    """Call sync(session_factory, *args): inline the first time, in the background afterwards. The sync itself
+    returns at once while its cache is fresh."""
+    token = (key, session_factory)
+    with _ZONE_INDEX_LOCK:
+        first = token not in _ZONE_LOADED
+        if not first and token in _ZONE_REFRESHING:
+            return
+        _ZONE_REFRESHING.add(token)
+
+    def _run():
+        try:
+            sync(session_factory, *args)
+        except Exception as exc:
+            logger.debug("Zone refresh %s failed: %s", key, exc)
+        finally:
+            with _ZONE_INDEX_LOCK:
+                _ZONE_LOADED.add(token)
+                _ZONE_REFRESHING.discard(token)
+
+    if first:
+        _run()
+    else:
+        _ZONE_REFRESH.submit(_run)
 
 
 def _zone_index(session_factory):
@@ -959,7 +994,7 @@ class RtspCameraWorker:
 
                     asset_mgr = get_asset_flow_manager()
                     if self.db_session_factory is not None:
-                        asset_mgr.sync_from_db(self.db_session_factory, CameraAssetZone, camera_id=self.camera_id)
+                        _refresh_zones("asset", asset_mgr.sync_from_db, self.db_session_factory, CameraAssetZone)
 
                     bay_targets = asset_mgr.target_classes_for_camera(self.camera_id)
                     if bay_targets:
@@ -1029,7 +1064,7 @@ class RtspCameraWorker:
 
                     haz_mgr = get_hazard_engine_manager()
                     if self.db_session_factory is not None:
-                        haz_mgr.sync_from_db(self.db_session_factory, CameraAssetZone, camera_id=self.camera_id)
+                        _refresh_zones("hazard", haz_mgr.sync_from_db, self.db_session_factory, CameraAssetZone)
                     haz_eng = haz_mgr.get_engine(self.camera_id)
                     if haz_eng.zones:
                         fh_f, fw_f = float(max(1, frame.shape[0])), float(max(1, frame.shape[1]))
@@ -1321,7 +1356,8 @@ class RtspCameraWorker:
 
                     coord = get_live_telemetry_coordinator()
                     if self.db_session_factory is not None:
-                        coord.sync_from_db(self.db_session_factory, CameraAssetZone, self.camera_id)
+                        _refresh_zones(f"telemetry:{self.camera_id}", coord.sync_from_db, self.db_session_factory,
+                                       CameraAssetZone, self.camera_id)
                     if person_obs:
                         tel_events, tel_hud = coord.process_frame(
                             self.camera_id, person_obs, self._track_identities, frame.shape, now=now
@@ -1486,9 +1522,9 @@ class RtspCameraWorker:
             w, h = self._frame_wh
         with self._hud_lock:
             ai_age = now - self._cached_ai_at
-            dets = list(self._cached_detections) if ai_age <= 2.2 else []
-            tracks = list(self._cached_person_tracks) if ai_age <= 2.8 else []
-            layers = list(self._cached_layer_objects) if ai_age <= 2.2 else []
+            dets = list(self._cached_detections) if ai_age <= OVERLAY_HOLD_SECONDS else []
+            tracks = list(self._cached_person_tracks) if ai_age <= OVERLAY_HOLD_SECONDS else []
+            layers = list(self._cached_layer_objects) if ai_age <= OVERLAY_HOLD_SECONDS else []
 
         def box(b: Any) -> List[int]:
             return [int(v) for v in b]
@@ -1566,9 +1602,9 @@ class RtspCameraWorker:
             last_encoded_at = now
             with self._hud_lock:
                 ai_age = now - self._cached_ai_at
-                hud_dets = list(self._cached_detections) if ai_age <= 2.2 else []
-                hud_tracks = list(self._cached_person_tracks) if ai_age <= 2.8 else []
-                hud_layers = list(self._cached_layer_objects) if ai_age <= 2.2 else []
+                hud_dets = list(self._cached_detections) if ai_age <= OVERLAY_HOLD_SECONDS else []
+                hud_tracks = list(self._cached_person_tracks) if ai_age <= OVERLAY_HOLD_SECONDS else []
+                hud_layers = list(self._cached_layer_objects) if ai_age <= OVERLAY_HOLD_SECONDS else []
 
             # Draw Real-Time HUD & Bounding Boxes
             display = frame.copy()

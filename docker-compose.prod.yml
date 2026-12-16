@@ -82,6 +82,9 @@ services:
   relay:
     image: alexxit/go2rtc:1.10.0@sha256:1908d097d1747e52abc5d17b337869d8bc7c3929938b7d26606550b23287752f
     restart: unless-stopped
+    # Video comes first: when the processor is full, the relay (and its grid transcodes) gets four times the share of
+    # the AI, so the picture stays in real time and the AI looks a little less often instead.
+    cpu_shares: 2048
     volumes:
       - ./deploy/go2rtc.yaml:/config/go2rtc.yaml:ro
     environment:
@@ -96,6 +99,7 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     restart: unless-stopped
+    cpu_shares: 512
     depends_on:
       redis:
         condition: service_healthy
@@ -113,11 +117,16 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
       FACE_CROP_KEY: ${FACE_CROP_KEY:-}
       STORE_ENROLLMENT_FACES: ${STORE_ENROLLMENT_FACES:-true}
+      ENROL_MIN_FACE_PX: ${ENROL_MIN_FACE_PX:-60}          # uploaded enrolment photos: smallest face accepted
+      ENROL_MIN_SHARPNESS: ${ENROL_MIN_SHARPNESS:-20}      # and how blurred it may be
       DEBUG: "false"
       API_DOCS_DISABLED: "true"
       PPE_LAZY_CLASSIFY: "1"
       # Camera frames analysed at the same time. Raise on bigger machines (3 measured well on 8 vCPU).
       RTSP_MAX_CONCURRENT_AI: ${RTSP_MAX_CONCURRENT_AI:-2}
+      # A name is also given when four looks at one person agree within this window. The window must hold four looks,
+      # which take about 12 s when one camera is examined every 3 s (the 10 s default could never be met).
+      LIVE_SOFT_WINDOW_SECONDS: ${LIVE_SOFT_WINDOW_SECONDS:-20}
       # Stream relay (service "relay"). Set to an empty value to read cameras directly and use MJPEG only.
       STREAM_RELAY_URL: ${STREAM_RELAY_URL-http://relay:1984}
       HAZARD_SEED_DEFAULTS: "0"

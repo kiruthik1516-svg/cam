@@ -106,15 +106,8 @@ async def create_profile(
                        "Set ENABLE_FORENSIC_SEARCH=true and restart the backend.",
             )
 
-        from utils import validate_image_upload, extract_face
-        validated_photos = []
-        for photo in photos:
-            validated_photos.append(await validate_image_upload(photo))
-
-        for photo_bytes in validated_photos:
-            found = await extract_face(photo_bytes)
-            if found is not None:
-                embeddings_to_add.append(found)          # (embedding, image, face)
+        from utils import read_enrolment_photos
+        embeddings_to_add = await read_enrolment_photos(photos)          # (embedding, image, face)
 
     try:
         profile_role = ProfileRoleEnum(role) if role else ProfileRoleEnum.visitor
@@ -154,6 +147,8 @@ async def create_profile(
 
     db.commit()
     db.refresh(profile)
+    if embeddings_to_add:
+        _sync_live_recognizer(db)
 
     log_audit(
         db=db,
@@ -232,6 +227,7 @@ def delete_profile(
     delete_enrollment_faces(db, profile_id)
     db.delete(profile)
     db.commit()
+    _sync_live_recognizer(db)          # stop naming a removed person now, not at the next 5-minute refresh
 
     log_audit(
         db=db,
@@ -272,6 +268,7 @@ def delete_profile_embedding(
         if profile.embedding_count == 0:
             profile.embedding_status = EmbeddingStatusEnum.missing
     db.commit()
+    _sync_live_recognizer(db)
 
     log_audit(
         db=db,
@@ -304,6 +301,7 @@ def delete_profile_embeddings(
     profile.embedding_count = 0
     profile.embedding_status = EmbeddingStatusEnum.missing
     db.commit()
+    _sync_live_recognizer(db)
 
     log_audit(
         db=db,
@@ -359,6 +357,7 @@ def merge_profiles(
     
     db.delete(delete_profile)
     db.commit()
+    _sync_live_recognizer(db)
 
     log_audit(
         db=db,
@@ -408,18 +407,10 @@ async def add_profile_embeddings(
             detail="The face model is not loaded on this backend, so photos cannot be indexed.",
         )
 
-    from utils import validate_image_upload, extract_face, current_embedding_model_version
+    from utils import read_enrolment_photos, current_embedding_model_version
     from enrollment_faces import store_enrollment_face
 
-    validated = [await validate_image_upload(photo) for photo in photos]
-    extracted = []
-    for photo_bytes in validated:
-        found = await extract_face(photo_bytes)
-        if found is not None:
-            extracted.append(found)
-
-    if not extracted:
-        raise HTTPException(status_code=422, detail="No clear face detected in uploaded photo(s)")
+    extracted = await read_enrolment_photos(photos)
 
     model_tag = current_embedding_model_version()
     det_tag = getattr(ai_models.get("detector"), "detection_model_version", None)

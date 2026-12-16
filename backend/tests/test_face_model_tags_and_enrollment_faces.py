@@ -55,7 +55,7 @@ class _FakeDetector:
 
 
 def _photo_bytes(w=640, h=480):
-    img = np.full((h, w, 3), 120, np.uint8)
+    img = np.random.default_rng(7).integers(60, 180, (h, w, 3), dtype=np.uint8)   # textured, so it counts as sharp
     cv2.circle(img, (w // 2, h // 2), min(w, h) // 6, (40, 160, 220), -1)
     ok, buf = cv2.imencode(".jpg", img)
     return buf.tobytes()
@@ -190,5 +190,25 @@ def test_merge_moves_crops_to_the_kept_profile(fake_detector, monkeypatch):
         db.expire_all()
         assert db.query(EnrollmentFace).filter(EnrollmentFace.profile_id == a_id).count() == 4
         assert db.query(EnrollmentFace).filter(EnrollmentFace.profile_id == b_id).count() == 0
+    finally:
+        db.close()
+
+
+# ---------------------------------------------------------------- photo quality
+
+def test_enrolment_refuses_small_and_blurred_photos(fake_detector):
+    name = f"Poor-{uuid.uuid4().hex[:6]}"
+    flat = cv2.imencode(".jpg", np.full((480, 640, 3), 120, np.uint8))[1].tobytes()
+    r = client.post("/api/profiles", headers=_auth(), data={"name": name, "role": "visitor"},
+                    files=[("photos", ("good.jpg", io.BytesIO(_photo_bytes()), "image/jpeg")),
+                           ("photos", ("tiny.jpg", io.BytesIO(_photo_bytes(150, 120)), "image/jpeg")),
+                           ("photos", ("soft.jpg", io.BytesIO(flat), "image/jpeg"))])
+    assert r.status_code == 422, r.text
+    assert "tiny.jpg: the face is too small" in r.json()["detail"]
+    assert "soft.jpg: the face is too blurry" in r.json()["detail"]
+    assert "good.jpg" not in r.json()["detail"]
+    db = SessionLocal()
+    try:
+        assert db.query(Profile).filter(Profile.name == name).count() == 0      # nothing half-enrolled
     finally:
         db.close()

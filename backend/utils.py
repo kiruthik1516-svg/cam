@@ -271,6 +271,45 @@ async def extract_face_embedding(file: Any) -> Optional[Any]:
     return found[0] if found else None
 
 
+# Uploaded enrolment photos below these limits make face prints that rarely match anyone.
+ENROL_MIN_FACE_PX = int(os.environ.get("ENROL_MIN_FACE_PX") or 60)
+ENROL_MIN_SHARPNESS = float(os.environ.get("ENROL_MIN_SHARPNESS") or 20)
+
+
+def enrolment_photo_problem(img: Any, face: dict) -> Optional[str]:
+    """Why the face in an uploaded enrolment photo is too poor to enrol, or None if it is usable."""
+    import cv2
+    x0, y0, x1, y1 = [int(v) for v in face["bbox"][:4]]
+    if x1 - x0 < ENROL_MIN_FACE_PX:
+        return f"the face is too small ({x1 - x0} px wide, at least {ENROL_MIN_FACE_PX} needed); use a closer photo"
+    crop = img[max(0, y0):y1, max(0, x0):x1]
+    if crop.size == 0:
+        return None
+    # Measured at one fixed size, so a large phone photo and a small one are judged alike.
+    shrink = min(crop.shape[:2]) > 112
+    crop = cv2.resize(crop, (112, 112), interpolation=cv2.INTER_AREA if shrink else cv2.INTER_LINEAR)
+    if cv2.Laplacian(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var() < ENROL_MIN_SHARPNESS:
+        return "the face is too blurry; use a sharp, well-lit photo"
+    return None
+
+
+async def read_enrolment_photos(photos: list) -> list:
+    """(embedding, image, face) for each uploaded photo. Refuses the whole upload (422) and names every
+    unusable photo, so nothing is enrolled half-way without the operator knowing."""
+    found_all, problems = [], []
+    validated = [(photo.filename or "photo", await validate_image_upload(photo)) for photo in photos]
+    for name, data in validated:
+        found = await extract_face(data)
+        problem = "no face was found" if found is None else enrolment_photo_problem(found[1], found[2])
+        if problem:
+            problems.append(f"{name}: {problem}")
+        else:
+            found_all.append(found)
+    if problems:
+        raise HTTPException(status_code=422, detail="Nothing was added. " + "; ".join(problems))
+    return found_all
+
+
 async def extract_face(file: Any) -> Optional[Tuple[Any, Any, dict]]:
     """(embedding, decoded image, face dict with bbox / kps) of the largest face, or None."""
     try:

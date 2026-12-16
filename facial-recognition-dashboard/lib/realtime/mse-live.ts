@@ -47,6 +47,19 @@ const CODECS = [
   'mp4a.40.2', 'mp4a.40.5', 'flac', 'opus',
 ]
 
+const CONNECT_LIMIT_MS = 60000
+const FIRST_VIDEO_LIMIT_MS = 12000
+// The picture is shown a few seconds behind the camera on purpose: a network hiccup shorter than this cushion does
+// not show at all. Nothing is skipped to catch up, playback runs a little faster instead. It only jumps when hopelessly
+// behind (a long outage, or a tab that was hidden).
+const CUSHION_SECONDS = 5
+const MAX_LAG_SECONDS = 30
+// Reconnect a tile that receives video but shows none for this long (the player is stuck), or one that receives
+// nothing at all for much longer. A short network pause must not reconnect every tile: the new connections would
+// queue behind each other and turn a few seconds of stall into twenty.
+const STUCK_LIMIT_SECONDS = 5
+const SILENT_LIMIT_MS = 20000
+
 type MediaSourceCtor = typeof MediaSource
 
 function mediaSourceCtor(): MediaSourceCtor | null {
@@ -71,8 +84,11 @@ function hevcSupported(MS: MediaSourceCtor): boolean {
   )
 }
 
-function liveUrl(cameraId: string, variant: string): string {
+function liveUrl(cameraId: string, variant: string, why?: string): string {
   const params = new URLSearchParams({ v: variant })
+  // Why this is a reconnect. The server ignores it; it shows up in its access log, the only record of what
+  // happened in a viewer's browser.
+  if (why) params.set('why', why)
   // Same origin: the HttpOnly session cookie authenticates the socket, so no token ends up in URLs or logs.
   const token = IS_SAME_ORIGIN ? null : getStoredToken()
   if (token) params.set('token', token)
@@ -85,6 +101,8 @@ export interface LivePlayerHandlers {
   onPlaying?: () => void
   /** Live video stopped or cannot start; `everPlayed` tells a mid-stream drop from an unsupported browser. */
   onFail?: (reason: string, everPlayed: boolean) => void
+  /** Called just before the player lets go of the video, while its last picture can still be copied. */
+  onStopping?: () => void
 }
 
 /** Start live playback into `video`. Returns a stop function. */
@@ -93,6 +111,7 @@ export function startLivePlayer(
   cameraId: string,
   handlers: LivePlayerHandlers,
   quality: LiveQuality = 'grid',
+  why?: string,
 ): () => void {
   const MS = mediaSourceCtor()
   let stopped = false
@@ -102,20 +121,43 @@ export function startLivePlayer(
   const queue: Uint8Array[] = []
   let startTimer: ReturnType<typeof setTimeout> | null = null
   let stallTimer: ReturnType<typeof setInterval> | null = null
-  let lastTime = -1
-  let stalledFor = 0
+  let lastFrames = -1
+  let stuckFor = 0
+  let lastDataAt = 0
+  const overlayTimers = new Set<ReturnType<typeof setTimeout>>()
+  let overlayDue = 0
+
+  const lag = () => (sb && sb.buffered.length ? sb.buffered.end(sb.buffered.length - 1) - video.currentTime : 0)
+  // Boxes describe the camera as it is now: hold them back by about as much as the picture is behind, in order.
+  const showOverlay = (data: OverlayData) => {
+    const now = performance.now()
+    overlayDue = Math.max(overlayDue, now + Math.max(0, Math.min(lag(), CUSHION_SECONDS + 2) - 1) * 1000)
+    const timer = setTimeout(() => {
+      overlayTimers.delete(timer)
+      handlers.onOverlay?.(data)
+    }, overlayDue - now)
+    overlayTimers.add(timer)
+  }
+  // A hidden tab stops playing and falls behind; on return there is nothing to preserve, so go to the present.
+  const onVisible = () => {
+    if (document.hidden || !sb || !sb.buffered.length || lag() <= CUSHION_SECONDS + 3) return
+    video.currentTime = Math.max(sb.buffered.start(sb.buffered.length - 1), video.currentTime + lag() - CUSHION_SECONDS)
+  }
 
   const stop = () => {
     if (stopped) return
     stopped = true
     if (startTimer) clearTimeout(startTimer)
     if (stallTimer) clearInterval(stallTimer)
+    overlayTimers.forEach(clearTimeout)
+    document.removeEventListener('visibilitychange', onVisible)
     video.removeEventListener('playing', onPlayingEvt)
     if (ws) {
       ws.onclose = null
       ws.onmessage = null
       try { ws.close() } catch { /* already closed */ }
     }
+    handlers.onStopping?.()
     try { video.pause() } catch { /* ignore */ }
     video.removeAttribute('src')
     try { video.load() } catch { /* ignore */ }
@@ -144,8 +186,16 @@ export function startLivePlayer(
   // Required by ManagedMediaSource (iPhone/iPad Safari).
   ;(video as HTMLVideoElement & { disableRemotePlayback: boolean }).disableRemotePlayback = true
   video.addEventListener('playing', onPlayingEvt)
+  document.addEventListener('visibilitychange', onVisible)
   video.src = URL.createObjectURL(ms)
-  startTimer = setTimeout(() => fail('start-timeout'), 12000)
+  // Browsers open WebSockets to one host one at a time, so in a full grid the last tiles wait many seconds for
+  // their turn. That wait says nothing about the stream: allow it a long limit, and start the short limit for
+  // first video only once this socket is open.
+  const armStartTimer = (ms: number) => {
+    if (startTimer) clearTimeout(startTimer)
+    startTimer = setTimeout(() => fail('start-timeout'), ms)
+  }
+  armStartTimer(CONNECT_LIMIT_MS)
 
   const pump = () => {
     if (!sb || sb.updating || stopped) return
@@ -166,18 +216,28 @@ export function startLivePlayer(
     const b = sb.buffered
     if (!b.length) return
     const end = b.end(b.length - 1)
-    const lastStart = b.start(b.length - 1)
-    // Keep only the last few seconds buffered.
-    if (end - b.start(0) > 8) {
-      try { sb.remove(b.start(0), end - 4) } catch { /* retried on next update */ }
+    // Keep only a few seconds behind the picture. Trimming relative to the newest video could delete what is being
+    // played: a removal runs on to the next keyframe.
+    if (video.currentTime - b.start(0) > 10) {
+      try { sb.remove(b.start(0), video.currentTime - 4) } catch { /* retried on next update */ }
       return
     }
-    // Stay at the live edge: jump if far behind, play slightly faster if a little behind.
-    const gap = end - video.currentTime
-    if (video.currentTime < lastStart || gap > 1.2) {
-      video.currentTime = Math.max(lastStart, end - 0.15)
-    } else {
-      video.playbackRate = gap > 0.5 ? 1.1 : 1
+    // Never jump while the last jump is still decoding: restarting it on every new fragment freezes the picture for as
+    // long as video arrives.
+    if (!video.seeking) {
+      // A second range appears when the camera's feed was reopened: play each one out, then move to the next.
+      let i = 0
+      while (i < b.length - 1 && video.currentTime >= b.end(i) - 0.2) i++
+      const gap = end - video.currentTime
+      if (gap > MAX_LAG_SECONDS) {
+        video.currentTime = Math.max(b.start(b.length - 1), end - CUSHION_SECONDS)
+      } else if (video.currentTime < b.start(i)) {
+        video.currentTime = b.start(i)
+      } else {
+        // Slightly slow until the cushion has built up, slightly fast after a hiccup.
+        video.playbackRate =
+          gap > CUSHION_SECONDS + 10 ? 1.25 : gap > CUSHION_SECONDS + 2 ? 1.1 : gap < CUSHION_SECONDS - 1 ? 0.9 : 1
+      }
     }
     if (video.paused) void video.play().catch(() => { /* autoplay of muted video normally allowed */ })
   }
@@ -185,9 +245,10 @@ export function startLivePlayer(
   ms.addEventListener('sourceopen', () => {
     if (stopped) return
     const variant = quality === 'full' ? (hevcSupported(MS) ? 'src' : 'hd') : 'web'
-    ws = new WebSocket(liveUrl(cameraId, variant))
+    ws = new WebSocket(liveUrl(cameraId, variant, why))
     ws.binaryType = 'arraybuffer'
     ws.onopen = () => {
+      armStartTimer(FIRST_VIDEO_LIMIT_MS)
       const isSupported = (c: string) => MS.isTypeSupported(`video/mp4; codecs="${c}"`)
       ws?.send(JSON.stringify({ type: 'mse', value: CODECS.filter(isSupported).join() }))
     }
@@ -196,7 +257,7 @@ export function startLivePlayer(
         let msg: { type?: string; value?: string } & Partial<OverlayData>
         try { msg = JSON.parse(ev.data) } catch { return }
         if (msg.type === 'overlay') {
-          handlers.onOverlay?.(msg as OverlayData)
+          showOverlay(msg as OverlayData)
         } else if (msg.type === 'mse' && msg.value && !sb) {
           try {
             sb = ms.addSourceBuffer(msg.value)
@@ -211,6 +272,7 @@ export function startLivePlayer(
         return
       }
       if (!sb) return
+      lastDataAt = performance.now()
       queue.push(new Uint8Array(ev.data as ArrayBuffer))
       pump()
     }
@@ -218,16 +280,15 @@ export function startLivePlayer(
     ws.onerror = () => { /* onclose follows */ }
   }, { once: true })
 
-  // A video that stops advancing for 5 s while visible counts as a dropped stream (reconnect upstream).
+  // Watches for a dead or stuck stream while visible (reconnect upstream). Frames are counted because the clock also
+  // moves when the player jumps forward.
   stallTimer = setInterval(() => {
     if (!everPlayed || document.hidden) return
-    if (video.currentTime === lastTime) {
-      stalledFor += 1
-      if (stalledFor >= 5) fail('stalled')
-    } else {
-      stalledFor = 0
-      lastTime = video.currentTime
-    }
+    const frames = video.getVideoPlaybackQuality?.().totalVideoFrames ?? video.currentTime
+    const silentMs = performance.now() - lastDataAt
+    stuckFor = frames === lastFrames && silentMs < 1500 ? stuckFor + 1 : 0
+    lastFrames = frames
+    if (stuckFor >= STUCK_LIMIT_SECONDS || silentMs > SILENT_LIMIT_MS) fail('stalled')
   }, 1000)
 
   return stop

@@ -57,6 +57,9 @@ export function DashboardModeProvider({ children }: { children: React.ReactNode 
     setWorkspaceState(newWs);
     if (newWs === 'audit') {
       setMode('archive');
+    } else if (newWs === 'sentry') {
+      // The live wall only exists in live mode: without this, choosing it from the audit screens bounced straight back.
+      setMode('live');
     }
     try {
       localStorage.setItem('sentinel_vms_workspace', newWs);

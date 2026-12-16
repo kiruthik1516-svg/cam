@@ -1,4 +1,7 @@
 # Local override for a VM published with Tailscale Funnel (no firewall ports needed).
+# Set in .env, or Caddy cannot start after a reboot (Tailscale holds 443 on its own interface by then):
+#   HTTP_PORT=<VM address>:80
+#   HTTPS_PORT=<VM address>:443
 # Use: docker compose -f docker-compose.prod.yml -f docker-compose.funnel.yml --env-file .env up -d --build
 # Then: sudo tailscale funnel --bg http://127.0.0.1:3000
 #       sudo tailscale funnel --bg --set-path=/api http://127.0.0.1:1223/api

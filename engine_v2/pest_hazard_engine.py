@@ -363,6 +363,7 @@ class HazardEngineManager:
                 self._last_sync.clear()
             else:
                 self._last_sync.pop(camera_id, None)
+                self._last_sync.pop("__all__", None)
 
     def sync_from_db(self, session_factory: Callable[[], Any], zone_model: Any, camera_id: Optional[str] = None) -> None:
         now = time.time()
