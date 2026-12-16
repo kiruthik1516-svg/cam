@@ -46,7 +46,7 @@ import {
   Maximize2,
   Minimize2
 } from 'lucide-react'
-import { fetchCameras, fetchCameraConfig, saveCameraConfig, createCamera, updateCamera, deleteCamera, testCameraStream } from '@/lib/api/cameras'
+import { fetchCameras, fetchCameraConfig, saveCameraConfig, createCamera, updateCamera, deleteCamera, testCameraStream, MIN_FACE_MATCH } from '@/lib/api/cameras'
 import { authFetch } from '@/lib/api/config'
 import type { Camera } from '@/lib/types'
 import { confirmAction } from '@/lib/dialogs'
@@ -82,7 +82,7 @@ export function SettingsModal({ open, onOpenChange, initialTab = 'cameras' }: Se
 
   // AI Threshold State
   const [sensitivityCameraId, setSensitivityCameraId] = useState<string>('__all__')
-  const [faceThreshold, setFaceThreshold] = useState(0.46)
+  const [faceThreshold, setFaceThreshold] = useState(MIN_FACE_MATCH)
   const [detectionConf, setDetectionConf] = useState(0.55)
   const [qualityThreshold, setQualityThreshold] = useState(42)
   const [hoiTorsoReach, setHoiTorsoReach] = useState(3.1)
@@ -149,7 +149,7 @@ export function SettingsModal({ open, onOpenChange, initialTab = 'cameras' }: Se
             const data = await res.json()
             if (cancelled) return
             setGlobalThresholdsRaw(data)
-            if (typeof data.recognition_threshold === 'number') setFaceThreshold(data.recognition_threshold)
+            if (typeof data.recognition_threshold === 'number') setFaceThreshold(Math.max(MIN_FACE_MATCH, data.recognition_threshold))
             if (typeof data.detection_confidence === 'number') setDetectionConf(data.detection_confidence)
             if (typeof data.face_quality_min === 'number') setQualityThreshold(Math.round(data.face_quality_min))
             if (typeof data.hoi_torso_reach === 'number') setHoiTorsoReach(data.hoi_torso_reach)
@@ -801,13 +801,13 @@ export function SettingsModal({ open, onOpenChange, initialTab = 'cameras' }: Se
                   <div className="flex items-center justify-between">
                     <div>
                       <div className="font-semibold text-xs text-foreground">Face Recognition Cosine Similarity</div>
-                      <div className="text-[10px] text-muted-foreground">Minimum embedding similarity to match a registered profile (0.20 - 0.85)</div>
+                      <div className="text-[10px] text-muted-foreground">Minimum embedding similarity to match a registered profile (0.52 - 0.85; lower values name the wrong person)</div>
                     </div>
                     <Badge variant="outline" className="font-mono text-xs text-primary border-primary/40">{faceThreshold.toFixed(2)}</Badge>
                   </div>
                   <input
                     type="range"
-                    min="0.20"
+                    min={MIN_FACE_MATCH}
                     max="0.85"
                     step="0.01"
                     value={faceThreshold}
@@ -815,8 +815,8 @@ export function SettingsModal({ open, onOpenChange, initialTab = 'cameras' }: Se
                     className="w-full h-1.5 bg-secondary rounded-lg appearance-none cursor-pointer accent-primary"
                   />
                   <div className="flex justify-between text-[10px] text-muted-foreground font-mono">
-                    <span>High Recall (0.20)</span>
-                    <span className="text-emerald-400 font-bold">Calibrated (0.46)</span>
+                    <span>High Recall (0.52)</span>
+                    <span className="text-emerald-400 font-bold">Calibrated (0.52)</span>
                     <span>High Precision (0.85)</span>
                   </div>
                 </Card>

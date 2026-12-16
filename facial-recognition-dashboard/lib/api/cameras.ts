@@ -3,6 +3,9 @@ import type { Camera, CameraConfigProfile } from '../types';
 
 import { adaptCamera } from './adapters';
 
+/** Lowest face-match score the recogniser accepts for the installed model (backend: LIVE_RECOGNITION_THRESHOLD). */
+export const MIN_FACE_MATCH = 0.52
+
 export const fetchCameras = async (): Promise<Camera[]> => {
   const response = await authFetch('/api/cameras')
   const raw = await handleResponse<any>(response)
@@ -39,7 +42,8 @@ function adaptCameraConfig(raw: any): CameraConfigProfile {
     cameraId: strOrEmpty(raw.camera_id ?? raw.cameraId),
     version: numOrZero(raw.version),
     detectionThreshold: numOrZero(raw.detection_threshold ?? raw.detectionThreshold ?? 0.55),
-    recognitionThreshold: numOrZero(raw.recognition_threshold ?? raw.recognitionThreshold ?? 0.46),
+    // the recogniser never matches below MIN_FACE_MATCH, so show the value that is really applied
+    recognitionThreshold: Math.max(MIN_FACE_MATCH, numOrZero(raw.recognition_threshold ?? raw.recognitionThreshold ?? MIN_FACE_MATCH)),
     qualityThreshold: minQuality,
     samplingRate: samplingFrac > 0 ? samplingFrac : 1,
     temporalWindow: numOrZero(raw.temporal_window ?? raw.temporalWindow ?? 3.0),

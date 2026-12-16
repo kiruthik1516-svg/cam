@@ -95,6 +95,7 @@ def test_tiling_finds_small_people_and_reports_frame_coordinates(shape):
     target = (0.70, 0.70, 0.74, 0.80)                 # a small person in the lower right
     H, W = shape
     frame = np.zeros((H, W, 3), np.uint8)
+    frame[H - 1, W - 1] = 255                          # only the lower right tile contains this pixel
     calls = []
 
     def tile_aware(img, conf=0.35):
@@ -102,7 +103,7 @@ def test_tiling_finds_small_people_and_reports_frame_coordinates(shape):
         h, w = img.shape[:2]
         if (h, w) == (H, W):
             return []                                  # too small for the full-frame pass
-        if len(calls) == 5:                            # 4th tile = lower right (row-major order)
+        if img[-1, -1, 0] == 255:                      # the lower right tile (tiles run side by side)
             x1, y1, x2, y2 = target
             ox, oy = W - w, H - h
             p = _person(target, shape)

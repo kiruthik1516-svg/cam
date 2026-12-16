@@ -13,8 +13,11 @@ Supports:
 from __future__ import annotations
 
 import ast
+import contextlib
 import logging
+import os
 import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -22,7 +25,7 @@ from typing import Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
-from .inference_runtime import create_onnx_session
+from .inference_runtime import OpenVinoParallelSession, create_onnx_session
 
 logger = logging.getLogger(__name__)
 
@@ -50,10 +53,34 @@ class YoloDetection:
     xyxy: Tuple[float, float, float, float]  # in the input image's pixel coordinates
 
 
+CACHED_PICTURES = 32
+
+
+def _create_session(model_path: Path, providers: Optional[List[str]], threads: int) -> Any:
+    """onnxruntime by default. With YOLOX_RUNTIME=openvino, YOLOX models run on OpenVINO instead."""
+    if (providers is None and "yolox" in model_path.name.lower()
+            and os.environ.get("YOLOX_RUNTIME", "").strip().lower() == "openvino"):
+        try:
+            streams = int(os.environ.get("RTSP_MAX_CONCURRENT_AI") or 4)
+            session = OpenVinoParallelSession(model_path, streams)
+            logger.info("%s runs on OpenVINO, %d pictures at once", model_path.name, streams)
+            return session
+        except Exception as exc:
+            logger.warning("OpenVINO unavailable for %s (%s); using onnxruntime", model_path.name, exc)
+    return create_onnx_session(model_path, providers=providers, threads=threads)
+
+
+def run_lock(session: Any) -> Any:
+    """A lock for session.run, or a no-op for sessions that are safe to run concurrently."""
+    if getattr(session, "parallel", False) is True or type(session).__module__.startswith("onnxruntime"):
+        return contextlib.nullcontext()
+    return threading.Lock()
+
+
 class YoloOnnxDetector:
     def __init__(self, model_path: Path, providers: Optional[List[str]] = None, intra_op_threads: int = 0):
         self.model_path = Path(model_path)
-        self.session = create_onnx_session(self.model_path, providers=providers, threads=intra_op_threads)
+        self.session = _create_session(self.model_path, providers, intra_op_threads)
         inp = self.session.get_inputs()[0]
         self.input_name = inp.name
         shape = inp.shape  # [1, 3, H, W]; dims may be symbolic for dynamic exports
@@ -91,9 +118,11 @@ class YoloOnnxDetector:
                     self.names = dict(COCO80_NAMES)
                 self._init_yolox_grid()
 
-        self._lock = threading.Lock()
+        # onnxruntime runs any number of calls on one session at once; only other runtimes need to take turns.
+        self._lock = run_lock(self.session)
         self._cache_lock = threading.Lock()
-        self._recent_cache: Optional[Tuple[int, Tuple[int, ...], bytes, float, float, List[YoloDetection]]] = None
+        # results of the last few pictures: many cameras are searched at the same time
+        self._recent_cache: "OrderedDict[Tuple[int, Tuple[int, ...], bytes], Tuple[float, float, List[YoloDetection]]]" = OrderedDict()
 
     @staticmethod
     def _frame_sig(img_bgr: np.ndarray) -> bytes:
@@ -145,9 +174,12 @@ class YoloOnnxDetector:
             res = self._predict_standard(img_bgr, conf, iou)
         try:
             import time as _t
-            sig = self._frame_sig(img_bgr)
+            key = (id(img_bgr), tuple(img_bgr.shape), self._frame_sig(img_bgr))
             with self._cache_lock:
-                self._recent_cache = (id(img_bgr), tuple(img_bgr.shape), sig, _t.monotonic(), float(conf), list(res))
+                self._recent_cache[key] = (_t.monotonic(), float(conf), list(res))
+                self._recent_cache.move_to_end(key)
+                while len(self._recent_cache) > CACHED_PICTURES:
+                    self._recent_cache.popitem(last=False)
         except Exception:
             pass
         return res
@@ -158,19 +190,11 @@ class YoloOnnxDetector:
             return []
         try:
             import time as _t
-            sig = self._frame_sig(img_bgr)
-            now_m = _t.monotonic()
+            key = (id(img_bgr), tuple(img_bgr.shape), self._frame_sig(img_bgr))
             with self._cache_lock:
-                c = self._recent_cache
-                if (
-                    c is not None
-                    and c[0] == id(img_bgr)
-                    and c[1] == tuple(img_bgr.shape)
-                    and c[2] == sig
-                    and (now_m - c[3]) < 1.5
-                    and c[4] <= float(conf) + 1e-6
-                ):
-                    return [d for d in c[5] if d.conf >= conf]
+                c = self._recent_cache.get(key)
+            if c is not None and (_t.monotonic() - c[0]) < 1.5 and c[1] <= float(conf) + 1e-6:
+                return [d for d in c[2] if d.conf >= conf]
         except Exception:
             pass
         return self.predict(img_bgr, conf=conf, iou=iou)
@@ -272,6 +296,8 @@ def get_shared_yolox_detector(
 ) -> Optional[YoloOnnxDetector]:
     """Return a shared thread-safe YOLOX-s ONNX detector from models/yolox_s.onnx, or None."""
     global _SHARED_YOLOX_INSTANCE, _SHARED_YOLOX_INIT
+    # One setting for every caller, whoever loads the shared detector first.
+    intra_op_threads = int(os.environ.get("YOLOX_THREADS") or intra_op_threads)
     default_path = (Path(__file__).resolve().parent.parent / "models" / "yolox_s.onnx").resolve()
     target = Path(model_path).resolve() if model_path is not None else default_path
     if target != default_path:

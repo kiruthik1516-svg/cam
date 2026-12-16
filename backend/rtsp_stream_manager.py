@@ -61,6 +61,28 @@ def parse_capture_source(source: Optional[str], camera_id: str = "") -> Optional
         return ("webcam", 0)
     return None
 
+# Twelve cameras already run in parallel, so libraries that also start one thread per core only get in each other's way:
+# their idle threads spin and steal the cores from the models (measured 2026-12-16: 2.4 of 8 cores while watched).
+cv2.setNumThreads(int(os.environ.get("OPENCV_THREADS", "1") or 1))
+# Video decoder threads per camera; 0 = FFmpeg's choice (one per core).
+LIVE_DECODE_THREADS = int(os.environ.get("LIVE_DECODE_THREADS", "2") or 0)
+
+
+def open_network_capture(target):
+    """A capture for a camera or relay URL, with a small decoder thread pool."""
+    if LIVE_DECODE_THREADS > 0 and "://" in str(target) and hasattr(cv2, "CAP_PROP_N_THREADS"):
+        return cv2.VideoCapture(target, cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, LIVE_DECODE_THREADS])
+    return cv2.VideoCapture(target)
+
+
+# Camera pictures kept per second while nobody reads the MJPEG stream (every frame is still decoded). 0 = all.
+LIVE_FRAME_FPS = float(os.environ.get("LIVE_FRAME_FPS", "10") or 0)
+# An empty, still camera is only looked at this often; movement wakes it at once, and it stays at full rate for
+# OCCUPIED_HOLD_SECONDS after someone was last seen, so a missed detection does not slow it down.
+IDLE_SCAN_SECONDS = float(os.environ.get("RTSP_HEARTBEAT_SCAN_SEC", "2") or 2)
+OCCUPIED_HOLD_SECONDS = 10.0
+
+
 # Live recognition: calibrated separately for crisp identity matching vs unknown crop capture.
 LIVE_RECOGNITION_THRESHOLD = float(os.environ.get("LIVE_RECOGNITION_THRESHOLD", "0.52"))
 # Max AI frames per second per camera; 0 = unlimited (the AI loop otherwise runs as fast as the CPU allows).
@@ -100,6 +122,9 @@ def _default_ai_concurrency() -> int:
     except Exception:
         return 2
 
+
+# Zone cameras: while nothing in the picture moves, the last object search is reused for up to this long.
+ZONE_RESCAN_SECONDS = float(os.environ.get("LIVE_ZONE_RESCAN_SECONDS", "10") or 10)
 
 _PPE_EXECUTOR = ThreadPoolExecutor(max_workers=int(os.environ.get("PPE_WORKERS", "1")), thread_name_prefix="ppe")
 _PPE_SLOTS = threading.BoundedSemaphore(int(os.environ.get("PPE_MAX_PENDING", "4")))
@@ -183,6 +208,10 @@ class RtspCameraWorker:
         self._running = False
         self._latest_raw_frame: Optional[np.ndarray] = None
         self._latest_ai_frame: Optional[np.ndarray] = None
+        self._latest_ai_frame_at = 0.0         # when that picture arrived
+        self._ai_frame_at = 0.0                # the same, for the picture being analysed
+        self._cached_frame_at = 0.0            # the same, for the results on screen
+        self._layer_dets: Optional[Tuple[float, float, list]] = None    # (when, confidence, objects)
         self._frame_lock = threading.Lock()
         self._hud_lock = threading.Lock()
         self.source_url = rtsp_url             # the camera's own address (rtsp_url may be the relay's copy)
@@ -201,6 +230,7 @@ class RtspCameraWorker:
         # Near-miss gallery candidates per track, confirmed only when several frames agree (soft_identity.py).
         self._soft_identity = SoftIdentityEvidence()
         self._ai_frames: int = 0
+        self._ai_scans: Dict[str, int] = {}     # why the models ran, counted per minute
         self._ai_busy_seconds: float = 0.0
         self._ai_stats_at: float = time.time()
         self._ai_stage_seconds: Dict[str, float] = {}
@@ -210,6 +240,7 @@ class RtspCameraWorker:
         self._person_stage_init = False
         self._last_ai_scan_at: float = 0.0
         self._cached_ai_at: float = 0.0
+        self._occupied_until: float = 0.0
         # Runtime AI sensitivity overrides (initialized from calibrated defaults; live-updated by CameraConfig)
         self._config_lock = threading.Lock()
         self._min_det_score: float = LIVE_MIN_DET_SCORE
@@ -487,6 +518,7 @@ class RtspCameraWorker:
         with self._frame_lock:
             self._latest_raw_frame = frame
             self._latest_ai_frame = frame
+            self._latest_ai_frame_at = time.time()
 
     def start(self) -> None:
         if self._running:
@@ -746,7 +778,7 @@ class RtspCameraWorker:
                     cap.release()
                     cap = cv2.VideoCapture(capture_target)
             else:
-                cap = cv2.VideoCapture(capture_target)
+                cap = open_network_capture(capture_target)
             try:
                 cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
                 if is_webcam:
@@ -760,6 +792,7 @@ class RtspCameraWorker:
                 continue
 
             consecutive_errs = 0
+            kept_at = 0.0
             while self._running and cap.isOpened():
                 ret = cap.grab()
                 if not ret:
@@ -769,6 +802,14 @@ class RtspCameraWorker:
                     time.sleep(0.01)
                     continue
 
+                if LIVE_FRAME_FPS > 0 and not is_webcam:
+                    # The video has to be decoded, but a picture nobody will use need not be converted and copied.
+                    watched = time.time() - getattr(get_frame_slot(self.camera_id), "last_view_at", 0.0)
+                    if time.monotonic() - kept_at < 1.0 / LIVE_FRAME_FPS and watched > JPEG_VIEWER_GRACE_SECONDS:
+                        consecutive_errs = 0
+                        continue
+                    kept_at = time.monotonic()
+
                 ret, frame = cap.retrieve()
                 if not ret or frame is None:
                     continue
@@ -777,6 +818,7 @@ class RtspCameraWorker:
                 with self._frame_lock:
                     self._latest_raw_frame = frame
                     self._latest_ai_frame = frame
+                    self._latest_ai_frame_at = time.time()
                     self._frame_wh = (int(frame.shape[1]), int(frame.shape[0]))
 
                 if is_webcam:
@@ -785,6 +827,22 @@ class RtspCameraWorker:
             cap.release()
             if self._running:
                 time.sleep(1.0)
+
+    def _should_scan(self, moved: bool, now: float) -> bool:
+        """Whether the models run on this picture: something moved, someone is (or just was) there, or it is time."""
+        if self._cached_detections or self._cached_person_tracks:
+            self._occupied_until = now + OCCUPIED_HOLD_SECONDS
+        return moved or now < self._occupied_until or (now - self._last_ai_scan_at) >= IDLE_SCAN_SECONDS
+
+    def _zone_objects(self, yolox: Any, frame: np.ndarray, conf: float, moved: bool) -> list:
+        """Objects for the zone layers. A still picture keeps its last result instead of being searched again."""
+        now = time.time()
+        cached = self._layer_dets
+        if not moved and cached is not None and now - cached[0] < ZONE_RESCAN_SECONDS and cached[1] <= conf:
+            return [d for d in cached[2] if d.conf >= conf]
+        found = yolox.predict_cached(frame, conf=min(conf, 0.35))
+        self._layer_dets = (now, min(conf, 0.35), found)
+        return [d for d in found if d.conf >= conf]
 
     def _process_ai_frame(self, frame: np.ndarray, now: float) -> None:
         """Run MotionGate, PersonStage, Face detection/recognition, and VisionModelRegistry layers for one frame."""
@@ -807,9 +865,10 @@ class RtspCameraWorker:
             rec_min_det_score = max(min_det_score, min(0.75, min_det_score + 0.05))
 
             moved = True if self._motion_gate is None else self._motion_gate.moved(frame)
-            periodic_scan = (now - self._last_ai_scan_at) >= float(os.environ.get("RTSP_HEARTBEAT_SCAN_SEC", "0.5"))
-            active_ai = moved or periodic_scan or bool(self._cached_detections) or bool(self._cached_layer_objects) or bool(self._cached_person_tracks)
+            active_ai = self._should_scan(moved, now)
             if active_ai:
+                why = "moved" if moved else ("someone" if now < self._occupied_until else "idle")
+                self._ai_scans[why] = self._ai_scans.get(why, 0) + 1
                 self._last_ai_scan_at = now
             stage = self._get_person_stage()
             person_obs = []
@@ -830,7 +889,10 @@ class RtspCameraWorker:
                 if person_obs:
                     person_boxes = [obs.box for obs in person_obs if not getattr(obs, "suppressed", False)]
                 elif (
-                    os.environ.get("FACE_STAGE1_PERSON_CROP", "1").strip().lower() in ("1", "true", "yes", "on")
+                    # When the person stage looked and found nobody, asking the much slower PPE model for people
+                    # again found no extra face in live measurement (2026-12-16) and cost half a second a look.
+                    (stage is None or os.environ.get("FACE_SECOND_PERSON_SEARCH", "").strip().lower() in ("1", "true", "yes", "on"))
+                    and os.environ.get("FACE_STAGE1_PERSON_CROP", "1").strip().lower() in ("1", "true", "yes", "on")
                     and callable(getattr(self.detector, "detect_in_person_boxes", None))
                     and not os.environ.get("PPE_MODEL_DISABLED", "").strip().lower() in ("1", "true", "yes", "on")
                 ):
@@ -942,7 +1004,8 @@ class RtspCameraWorker:
             _tm3 = time.perf_counter()
 
             # Evaluate faceless workers (PersonStage) + active VisionModelRegistry layers
-            layer_hud: List[Dict[str, Any]] = []
+            # pictures that are not scanned keep the zone layers' last objects on screen
+            layer_hud: List[Dict[str, Any]] = [] if active_ai else list(self._cached_layer_objects)
             pending_alert_specs: List[Dict[str, Any]] = []
             if active_ai:
                 from engine_v2.pipeline_layers import (
@@ -1013,7 +1076,7 @@ class RtspCameraWorker:
 
                         yolox = get_shared_yolox_detector()
                         if yolox is not None:
-                            for yd in yolox.predict_cached(frame, conf=0.38):
+                            for yd in self._zone_objects(yolox, frame, 0.38, moved):
                                 if yd.name == "person" or yd.name not in bay_targets:
                                     continue
                                 yx1, yy1, yx2, yy2 = yd.xyxy
@@ -1079,7 +1142,7 @@ class RtspCameraWorker:
                                 })
                         yolox = get_shared_yolox_detector()
                         if yolox is not None:
-                            for yd in yolox.predict_cached(frame, conf=0.35):
+                            for yd in self._zone_objects(yolox, frame, 0.35, moved):
                                 mapped = COCO_HAZARD_SPECIES_MAP.get(str(yd.name).lower())
                                 if mapped:
                                     yx1, yy1, yx2, yy2 = yd.xyxy
@@ -1391,6 +1454,7 @@ class RtspCameraWorker:
                 self._cached_layer_objects = layer_hud
                 self._cached_detections = new_dets
                 self._cached_ai_at = time.time()
+                self._cached_frame_at = self._ai_frame_at
         except Exception as exc:
             logger.debug(f"Detection error on {self.camera_id}: {exc}")
             # Never lose detections because a later stage failed: write what was found with the names settled so far.
@@ -1473,10 +1537,9 @@ class RtspCameraWorker:
         """Background AI worker: runs PersonStage, Face, and VisionLayers without blocking MJPEG FPS."""
         while self._running:
             with self._frame_lock:
-                frame = self._latest_ai_frame
-                self._latest_ai_frame = None
+                waiting = self._latest_ai_frame is not None
 
-            if frame is None:
+            if not waiting:
                 time.sleep(0.005)
                 continue
 
@@ -1484,8 +1547,12 @@ class RtspCameraWorker:
             t_start = time.perf_counter()
             _AI_CONCURRENCY.acquire()
             try:
-                if self._running:
-                    self._process_ai_frame(frame, now)
+                # Take the picture only now: the wait for a turn would otherwise make every result that much older.
+                with self._frame_lock:
+                    frame, self._latest_ai_frame = self._latest_ai_frame, None
+                    self._ai_frame_at = self._latest_ai_frame_at or time.time()
+                if self._running and frame is not None:
+                    self._process_ai_frame(frame, time.time())
             finally:
                 _AI_CONCURRENCY.release()
             busy = time.perf_counter() - t_start
@@ -1498,11 +1565,13 @@ class RtspCameraWorker:
                 n_frames = max(1, self._ai_frames)
                 stages = " ".join(f"{k}={1000.0 * v / n_frames:.0f}ms" for k, v in self._ai_stage_seconds.items())
                 logger.info(
-                    "AI cadence camera=%s ai_fps=%.2f avg_frame_ms=%.0f cap=%s stages: %s",
+                    "AI cadence camera=%s ai_fps=%.2f avg_frame_ms=%.0f cap=%s stages: %s scans: %s",
                     self.camera_id, self._ai_frames / span,
                     1000.0 * self._ai_busy_seconds / n_frames,
                     LIVE_AI_MAX_FPS or "off", stages,
+                    " ".join(f"{k}={v}" for k, v in sorted(self._ai_scans.items())) or "none",
                 )
+                self._ai_scans = {}
                 self._ai_frames, self._ai_busy_seconds, self._ai_stats_at = 0, 0.0, now
                 self._ai_stage_seconds = {}
 
@@ -1522,6 +1591,8 @@ class RtspCameraWorker:
             w, h = self._frame_wh
         with self._hud_lock:
             ai_age = now - self._cached_ai_at
+            # When the picture behind these boxes was taken; expired (empty) results describe the present.
+            frame_at = self._cached_frame_at if ai_age <= OVERLAY_HOLD_SECONDS else now
             dets = list(self._cached_detections) if ai_age <= OVERLAY_HOLD_SECONDS else []
             tracks = list(self._cached_person_tracks) if ai_age <= OVERLAY_HOLD_SECONDS else []
             layers = list(self._cached_layer_objects) if ai_age <= OVERLAY_HOLD_SECONDS else []
@@ -1541,6 +1612,7 @@ class RtspCameraWorker:
 
         return {
             "type": "overlay",
+            "frameAt": frame_at or None,
             "w": w,
             "h": h,
             "tracks": [

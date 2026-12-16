@@ -1448,10 +1448,15 @@ async def websocket_live_video(websocket: WebSocket, camera_id: str):
                 while True:
                     snap = rtsp_stream_manager.overlay_snapshot(camera_id)
                     if snap is not None:
-                        text = json.dumps(snap, separators=(",", ":"))
-                        if text != last:
-                            await websocket.send_text(text)
-                            last = text
+                        # One message per new result (or visible change). "age" tells the browser which moment of
+                        # the video the boxes belong to; it is added here so that it does not count as a change.
+                        frame_at = snap.pop("frameAt", None)
+                        key = (json.dumps(snap, separators=(",", ":")), frame_at if snap["faces"] or snap["tracks"] else None)
+                        if key != last:
+                            last = key
+                            if frame_at:
+                                snap["age"] = round(max(0.0, time.time() - frame_at), 2)
+                            await websocket.send_text(json.dumps(snap, separators=(",", ":")))
                     await asyncio.sleep(LIVE_OVERLAY_INTERVAL_SECONDS)
 
             tasks = [asyncio.create_task(t()) for t in (browser_to_relay, relay_to_browser, overlays)]

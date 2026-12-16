@@ -1,5 +1,6 @@
 'use client'
 
+import { MIN_FACE_MATCH } from '@/lib/api/cameras'
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { fetchCameraConfig, saveCameraConfig, rollbackCameraConfig } from '@/lib/api'
@@ -165,12 +166,12 @@ export function CameraConfigDialog({
                 </div>
                 <Slider
                   value={[draft.recognitionThreshold * 100]}
-                  min={20}
+                  min={MIN_FACE_MATCH * 100}
                   max={99}
                   step={1}
                   onValueChange={(v: number | readonly number[]) => setDraft({ ...draft, recognitionThreshold: (Array.isArray(v) ? v[0] : v) / 100 })}
                 />
-                <p className="text-[11px] text-muted-foreground">Minimum cosine similarity to confirm identity match</p>
+                <p className="text-[11px] text-muted-foreground">Minimum similarity to confirm a match. Below 52% the wrong person gets named.</p>
               </div>
 
               {/* Quality Threshold */}

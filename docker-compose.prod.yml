@@ -123,7 +123,19 @@ services:
       API_DOCS_DISABLED: "true"
       PPE_LAZY_CLASSIFY: "1"
       # Camera frames analysed at the same time. Raise on bigger machines (3 measured well on 8 vCPU).
-      RTSP_MAX_CONCURRENT_AI: ${RTSP_MAX_CONCURRENT_AI:-2}
+      RTSP_MAX_CONCURRENT_AI: ${RTSP_MAX_CONCURRENT_AI:-6}
+      # one thread per model run and many runs at once gets the most pictures through on a CPU
+      YOLOX_THREADS: ${YOLOX_THREADS:-1}
+      PERSON_POSE_THREADS: ${PERSON_POSE_THREADS:-1}
+      # the person detector on OpenVINO: twice the pictures per core on CPUs with BF16, same detections
+      YOLOX_RUNTIME: ${YOLOX_RUNTIME:-openvino}
+      # face models: one single-threaded request per camera thread, this many at once
+      OV_CPU_STREAMS: ${OV_CPU_STREAMS:-6}
+      # keep library thread pools from spinning against the models
+      OPENBLAS_NUM_THREADS: ${OPENBLAS_NUM_THREADS:-1}
+      LIVE_DECODE_THREADS: ${LIVE_DECODE_THREADS:-2}
+      # a busy camera gets at most this many looks a second (boxes are interpolated between them)
+      LIVE_AI_MAX_FPS: ${LIVE_AI_MAX_FPS:-5}
       # A name is also given when four looks at one person agree within this window. The window must hold four looks,
       # which take about 12 s when one camera is examined every 3 s (the 10 s default could never be met).
       LIVE_SOFT_WINDOW_SECONDS: ${LIVE_SOFT_WINDOW_SECONDS:-20}

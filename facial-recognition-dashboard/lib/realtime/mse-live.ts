@@ -6,6 +6,8 @@
  */
 import { IS_SAME_ORIGIN, getStoredToken, getWsBase } from '@/lib/api/config'
 
+import { createOverlayTimeline } from './overlay-timeline'
+
 export interface OverlayTrack {
   bbox: [number, number, number, number]
   id: number | null
@@ -38,6 +40,8 @@ export interface OverlayData {
   faces: OverlayFace[]
   objects: OverlayObject[]
   zones: OverlayZone[]
+  /** Seconds between the camera picture these boxes were measured on and the moment they were sent. */
+  age?: number
 }
 
 // Codec strings offered to the relay; it answers with the one the camera actually uses.
@@ -49,10 +53,12 @@ const CODECS = [
 
 const CONNECT_LIMIT_MS = 60000
 const FIRST_VIDEO_LIMIT_MS = 12000
-// The picture is shown a few seconds behind the camera on purpose: a network hiccup shorter than this cushion does
-// not show at all. Nothing is skipped to catch up, playback runs a little faster instead. It only jumps when hopelessly
-// behind (a long outage, or a tab that was hidden).
-const CUSHION_SECONDS = 5
+// The picture runs a little behind the camera on purpose: a network hiccup shorter than this cushion does not show.
+// It starts small so the picture is nearly live, grows each time the picture actually has to wait, and shrinks again
+// after a calm minute. Nothing is skipped: the player only plays a bit faster to get back.
+const CUSHION_MIN_SECONDS = 1.8   // the longest gap in arriving video measured on this link was 1.3 s
+const CUSHION_MAX_SECONDS = 6
+const CUSHION_CALM_MS = 60000
 const MAX_LAG_SECONDS = 30
 // Reconnect a tile that receives video but shows none for this long (the player is stuck), or one that receives
 // nothing at all for much longer. A short network pause must not reconnect every tile: the new connections would
@@ -124,24 +130,41 @@ export function startLivePlayer(
   let lastFrames = -1
   let stuckFor = 0
   let lastDataAt = 0
-  const overlayTimers = new Set<ReturnType<typeof setTimeout>>()
-  let overlayDue = 0
+  const timeline = createOverlayTimeline()
+  let cushion = CUSHION_MIN_SECONDS
+  let cushionChangedAt = performance.now()
+  // The picture ran out of video long enough to be seen: keep more in hand from now on.
+  let waitTimer: ReturnType<typeof setTimeout> | null = null
+  const onWaiting = () => {
+    if (!everPlayed || video.seeking || document.hidden || waitTimer) return
+    // With video in hand the wait is this computer being slow to draw it: more delay would not help.
+    if (lag() > 0.5) return
+    waitTimer = setTimeout(() => {
+      waitTimer = null
+      cushion = Math.min(CUSHION_MAX_SECONDS, cushion + 1)
+      cushionChangedAt = performance.now()
+    }, 250)
+  }
+  const waitOver = () => {
+    if (waitTimer) clearTimeout(waitTimer)
+    waitTimer = null
+  }
 
   const lag = () => (sb && sb.buffered.length ? sb.buffered.end(sb.buffered.length - 1) - video.currentTime : 0)
-  // Boxes describe the camera as it is now: hold them back by about as much as the picture is behind, in order.
+  // The newest video received is the camera as it is now, and these boxes were measured `age` seconds before that:
+  // they belong on that moment of the picture, which is still to come on screen.
   const showOverlay = (data: OverlayData) => {
-    const now = performance.now()
-    overlayDue = Math.max(overlayDue, now + Math.max(0, Math.min(lag(), CUSHION_SECONDS + 2) - 1) * 1000)
-    const timer = setTimeout(() => {
-      overlayTimers.delete(timer)
-      handlers.onOverlay?.(data)
-    }, overlayDue - now)
-    overlayTimers.add(timer)
+    if (!sb || !sb.buffered.length) handlers.onOverlay?.(data)
+    else timeline.add(data, sb.buffered.end(sb.buffered.length - 1) - (data.age ?? 1))
   }
+  const overlayTimer = setInterval(() => {
+    const due = timeline.at(video.currentTime)
+    if (due) handlers.onOverlay?.(due)
+  }, 100)
   // A hidden tab stops playing and falls behind; on return there is nothing to preserve, so go to the present.
   const onVisible = () => {
-    if (document.hidden || !sb || !sb.buffered.length || lag() <= CUSHION_SECONDS + 3) return
-    video.currentTime = Math.max(sb.buffered.start(sb.buffered.length - 1), video.currentTime + lag() - CUSHION_SECONDS)
+    if (document.hidden || !sb || !sb.buffered.length || lag() <= cushion + 3) return
+    video.currentTime = Math.max(sb.buffered.start(sb.buffered.length - 1), video.currentTime + lag() - cushion)
   }
 
   const stop = () => {
@@ -149,9 +172,11 @@ export function startLivePlayer(
     stopped = true
     if (startTimer) clearTimeout(startTimer)
     if (stallTimer) clearInterval(stallTimer)
-    overlayTimers.forEach(clearTimeout)
+    clearInterval(overlayTimer)
     document.removeEventListener('visibilitychange', onVisible)
     video.removeEventListener('playing', onPlayingEvt)
+    video.removeEventListener('waiting', onWaiting)
+    waitOver()
     if (ws) {
       ws.onclose = null
       ws.onmessage = null
@@ -168,6 +193,7 @@ export function startLivePlayer(
     handlers.onFail?.(reason, everPlayed)
   }
   function onPlayingEvt() {
+    waitOver()
     if (!everPlayed) {
       everPlayed = true
       if (startTimer) clearTimeout(startTimer)
@@ -176,6 +202,7 @@ export function startLivePlayer(
   }
 
   if (!MS) {
+    clearInterval(overlayTimer)
     queueMicrotask(() => handlers.onFail?.('no-mse', false))
     return () => {}
   }
@@ -183,9 +210,11 @@ export function startLivePlayer(
   const ms = new MS()
   video.muted = true
   video.playsInline = true
+  video.autoplay = false   // pump() starts it, once the cushion is there
   // Required by ManagedMediaSource (iPhone/iPad Safari).
   ;(video as HTMLVideoElement & { disableRemotePlayback: boolean }).disableRemotePlayback = true
   video.addEventListener('playing', onPlayingEvt)
+  video.addEventListener('waiting', onWaiting)
   document.addEventListener('visibilitychange', onVisible)
   video.src = URL.createObjectURL(ms)
   // Browsers open WebSockets to one host one at a time, so in a full grid the last tiles wait many seconds for
@@ -230,16 +259,19 @@ export function startLivePlayer(
       while (i < b.length - 1 && video.currentTime >= b.end(i) - 0.2) i++
       const gap = end - video.currentTime
       if (gap > MAX_LAG_SECONDS) {
-        video.currentTime = Math.max(b.start(b.length - 1), end - CUSHION_SECONDS)
+        video.currentTime = Math.max(b.start(b.length - 1), end - cushion)
       } else if (video.currentTime < b.start(i)) {
         video.currentTime = b.start(i)
       } else {
-        // Slightly slow until the cushion has built up, slightly fast after a hiccup.
+        // Slightly slow until the cushion has built up, faster after a hiccup so the delay does not stay.
         video.playbackRate =
-          gap > CUSHION_SECONDS + 10 ? 1.25 : gap > CUSHION_SECONDS + 2 ? 1.1 : gap < CUSHION_SECONDS - 1 ? 0.9 : 1
+          gap > cushion + 5 ? 1.25 : gap > cushion + 1 ? 1.1 : gap < cushion - 0.7 ? 0.92 : 1
       }
     }
-    if (video.paused) void video.play().catch(() => { /* autoplay of muted video normally allowed */ })
+    // A new stream starts empty: fill the cushion first, or the first seconds stutter.
+    if (video.paused && (everPlayed || end - video.currentTime >= cushion)) {
+      void video.play().catch(() => { /* autoplay of muted video normally allowed */ })
+    }
   }
 
   ms.addEventListener('sourceopen', () => {
@@ -284,6 +316,10 @@ export function startLivePlayer(
   // moves when the player jumps forward.
   stallTimer = setInterval(() => {
     if (!everPlayed || document.hidden) return
+    if (cushion > CUSHION_MIN_SECONDS && performance.now() - cushionChangedAt > CUSHION_CALM_MS) {
+      cushion = Math.max(CUSHION_MIN_SECONDS, cushion - 0.5)
+      cushionChangedAt = performance.now()
+    }
     const frames = video.getVideoPlaybackQuality?.().totalVideoFrames ?? video.currentTime
     const silentMs = performance.now() - lastDataAt
     stuckFor = frames === lastFrames && silentMs < 1500 ? stuckFor + 1 : 0

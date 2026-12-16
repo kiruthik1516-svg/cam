@@ -226,7 +226,7 @@ def get_thresholds(db: Session = Depends(get_db)):
         "unknown_face_retention_days": 30.0,
         "auto_alert_on_blacklist": True,
         "detection_confidence": 0.55,
-        "recognition_threshold": 0.46,
+        "recognition_threshold": 0.52,
         "face_quality_min": 42.0,
         "hoi_torso_reach": 3.1,
         "temporal_window": 3.0,

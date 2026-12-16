@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, cast
+import contextlib
 import os
 import logging
 
@@ -453,6 +454,9 @@ class CommercialFaceDetector:
         self._omz_lmk = self._load_ov_ir(lmk_xml, use_gpu=use_gpu)
         self._omz_reid = self._load_ov_ir(reid_xml, use_gpu=use_gpu)
         self._init_agegender_optional(use_gpu=use_gpu)
+        handles = (self._omz_det, self._omz_lmk, self._omz_reid, self._omz_agegender)
+        if self._omz_det is not None and all(h is None or getattr(h, "parallel", False) is True for h in handles):
+            self._infer_lock = contextlib.nullcontext()     # each thread has its own request: cameras need not queue
         logging.getLogger(__name__).info(
             "Initialized commercial OMZ face stack (%s -> %s / %s)",
             self.model_name, self.detection_model_version, self.embedding_model_version,

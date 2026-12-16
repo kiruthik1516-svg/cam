@@ -8,6 +8,7 @@ Default pipeline:
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import os
 import threading
@@ -19,7 +20,7 @@ import cv2
 import numpy as np
 
 from .inference_runtime import create_onnx_session
-from .yolo_onnx import YoloOnnxDetector, get_shared_yolox_detector
+from .yolo_onnx import YoloOnnxDetector, get_shared_yolox_detector, run_lock
 
 logger = logging.getLogger(__name__)
 
@@ -131,7 +132,7 @@ class PoseOnnxRunner:
         shape = inp.shape
         self.in_h = int(shape[2]) if isinstance(shape[2], int) else 256
         self.in_w = int(shape[3]) if isinstance(shape[3], int) else 192
-        self._lock = threading.Lock()
+        self._lock = run_lock(self.session)
 
         out_names = {o.name for o in self.session.get_outputs()}
         self._is_simcc = {"simcc_x", "simcc_y"} <= out_names
@@ -230,23 +231,32 @@ class PoseOnnxRunner:
         return detect_tiled(self.predict, img, grid, overlap, conf)
 
 
+# The pieces of a tiled search run side by side, so a camera with small, distant people is not five times slower.
+_TILE_POOL = ThreadPoolExecutor(max_workers=max(1, int(os.environ.get("PERSON_TILE_WORKERS", "4") or 4)),
+                                thread_name_prefix="tile")
+
+
 def detect_tiled(predict, img: np.ndarray, grid: Tuple[int, int] = (2, 2), overlap: float = 0.2,
                  conf: float = 0.35) -> List[PersonPose]:
     h, w = img.shape[:2]
     cols, rows = max(1, int(grid[0])), max(1, int(grid[1]))
-    people = list(predict(img, conf=conf))
-    if cols * rows > 1:
+    if cols * rows <= 1:
+        people = list(predict(img, conf=conf))
+    else:
         tw = int(round(w / (cols - (cols - 1) * overlap))) if cols > 1 else w
         th = int(round(h / (rows - (rows - 1) * overlap))) if rows > 1 else h
         xs = [int(round(i * (w - tw) / (cols - 1))) for i in range(cols)] if cols > 1 else [0]
         ys = [int(round(j * (h - th) / (rows - 1))) for j in range(rows)] if rows > 1 else [0]
-        for y0 in ys:
-            for x0 in xs:
-                for p in predict(img[y0:y0 + th, x0:x0 + tw], conf=conf):
-                    k = p.kpts.copy()
-                    k[:, 0] += x0
-                    k[:, 1] += y0
-                    people.append(PersonPose((p.box[0] + x0, p.box[1] + y0, p.box[2] + x0, p.box[3] + y0), p.conf, k))
+        offsets = [(x0, y0) for y0 in ys for x0 in xs]
+        whole = _TILE_POOL.submit(predict, img, conf=conf)
+        pieces = [_TILE_POOL.submit(predict, img[y0:y0 + th, x0:x0 + tw], conf=conf) for x0, y0 in offsets]
+        people = list(whole.result())
+        for (x0, y0), piece in zip(offsets, pieces):
+            for p in piece.result():
+                k = p.kpts.copy()
+                k[:, 0] += x0
+                k[:, 1] += y0
+                people.append(PersonPose((p.box[0] + x0, p.box[1] + y0, p.box[2] + x0, p.box[3] + y0), p.conf, k))
     return merge_people(people)
 
 
