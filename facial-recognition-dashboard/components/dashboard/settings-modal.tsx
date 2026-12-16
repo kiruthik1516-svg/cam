@@ -85,7 +85,6 @@ export function SettingsModal({ open, onOpenChange, initialTab = 'cameras' }: Se
   const [faceThreshold, setFaceThreshold] = useState(MIN_FACE_MATCH)
   const [detectionConf, setDetectionConf] = useState(0.55)
   const [qualityThreshold, setQualityThreshold] = useState(42)
-  const [hoiTorsoReach, setHoiTorsoReach] = useState(3.1)
   const [temporalWindow, setTemporalWindow] = useState(3.0)
   const [globalThresholdsRaw, setGlobalThresholdsRaw] = useState<Record<string, any> | null>(null)
   const [loadingSensitivity, setLoadingSensitivity] = useState(false)
@@ -152,7 +151,6 @@ export function SettingsModal({ open, onOpenChange, initialTab = 'cameras' }: Se
             if (typeof data.recognition_threshold === 'number') setFaceThreshold(Math.max(MIN_FACE_MATCH, data.recognition_threshold))
             if (typeof data.detection_confidence === 'number') setDetectionConf(data.detection_confidence)
             if (typeof data.face_quality_min === 'number') setQualityThreshold(Math.round(data.face_quality_min))
-            if (typeof data.hoi_torso_reach === 'number') setHoiTorsoReach(data.hoi_torso_reach)
             if (typeof data.temporal_window === 'number') setTemporalWindow(data.temporal_window)
           }
         } else {
@@ -206,7 +204,6 @@ export function SettingsModal({ open, onOpenChange, initialTab = 'cameras' }: Se
           detection_confidence: detectionConf,
           recognition_threshold: faceThreshold,
           face_quality_min: qualityThreshold,
-          hoi_torso_reach: hoiTorsoReach,
           temporal_window: temporalWindow,
         }
         const res = await authFetch('/api/thresholds', {
@@ -893,31 +890,6 @@ export function SettingsModal({ open, onOpenChange, initialTab = 'cameras' }: Se
                   </div>
                 </Card>
 
-                {sensitivityCameraId === '__all__' && (
-                  <Card className="border-border bg-card/60 p-4 space-y-4 md:col-span-2">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <div className="font-semibold text-xs text-foreground">HOI Anatomical Torso Reach Factor</div>
-                        <div className="text-[10px] text-muted-foreground">Upper-body torso scale multiplier for zone interaction reach calculations</div>
-                      </div>
-                      <Badge variant="outline" className="font-mono text-xs text-emerald-400 border-emerald-500/40">{hoiTorsoReach.toFixed(1)}x</Badge>
-                    </div>
-                    <input
-                      type="range"
-                      min="1.0"
-                      max="5.0"
-                      step="0.1"
-                      value={hoiTorsoReach}
-                      onChange={(e) => setHoiTorsoReach(parseFloat(e.target.value))}
-                      className="w-full h-1.5 bg-secondary rounded-lg appearance-none cursor-pointer accent-emerald-500"
-                    />
-                    <div className="flex justify-between text-[10px] text-muted-foreground font-mono">
-                      <span>Tight (1.0x)</span>
-                      <span className="text-emerald-400 font-bold">Calibrated (3.1x)</span>
-                      <span>Generous (5.0x)</span>
-                    </div>
-                  </Card>
-                )}
               </div>
 
               <div className="flex justify-end">

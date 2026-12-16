@@ -77,7 +77,6 @@ export function CameraConfigDialog({
       ? draft.detectionThreshold !== config.detectionThreshold ||
         draft.recognitionThreshold !== config.recognitionThreshold ||
         draft.qualityThreshold !== config.qualityThreshold ||
-        draft.samplingRate !== config.samplingRate ||
         draft.temporalWindow !== config.temporalWindow
       : false
 
@@ -188,22 +187,6 @@ export function CameraConfigDialog({
                   onValueChange={(v: number | readonly number[]) => setDraft({ ...draft, qualityThreshold: (Array.isArray(v) ? v[0] : v) })}
                 />
                 <p className="text-[11px] text-muted-foreground">Minimum face sharpness/pose score to accept frame embedding</p>
-              </div>
-
-              {/* Sampling Rate */}
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-xs">
-                  <span className="font-medium text-foreground">Frame Sampling Rate</span>
-                  <span className="font-mono text-primary">{(draft.samplingRate).toFixed(2)}x</span>
-                </div>
-                <Slider
-                  value={[draft.samplingRate * 100]}
-                  min={10}
-                  max={100}
-                  step={5}
-                  onValueChange={(v: number | readonly number[]) => setDraft({ ...draft, samplingRate: (Array.isArray(v) ? v[0] : v) / 100 })}
-                />
-                <p className="text-[11px] text-muted-foreground">Edge processing frame stride (1.0 = full stream)</p>
               </div>
 
               {/* Temporal Window */}

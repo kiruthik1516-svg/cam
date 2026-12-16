@@ -3,9 +3,7 @@ webcam_index: 0
 rtsp_urls: []
 
 # Valid next-camera hops for movement tracking. Omitted origins allow any hop.
-camera_routes:
-  webcam: [poc-view]
-  poc-view: [webcam]
+camera_routes: {}
 max_camera_travel_seconds: 300
 
 # Cosine similarity threshold for identity matching (0.48 calibrated for commercial OMZ reid-0095)
